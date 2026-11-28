@@ -13,6 +13,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 4 | Split view, git integration, worktrees, prompt library, prompt queue | ✅ |
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
 | 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
+| A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
 
 ## Feature matrix
 
@@ -26,17 +27,22 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | Prompt queue auto-send | ✅ live-tested (gating verified) | ✅ after a measured turn completion | TD-012 |
 | Handoff (as initial prompt) | ✅ | ✅ | ≤ 20 000 chars (command-line limit) |
 | Token usage | ⏳ statusline-based capture | ⏳ trusted hooks (opt-in) | never fabricated |
+| Survives UI quit (session host) | ✅ live-tested | ✅ integration-tested (same mechanism) | TD-007 |
+| Restore after reboot | ✅ live-tested (`--resume`, simulated reboot) | 🟡 via `codex resume <id>` once the id is known | opt-in |
 
 ## Next
 
-1. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu.
-2. Plain shell terminal sessions (PowerShell / cmd / WSL / bash / zsh) with default-shell setting.
-3. Persistent mode: optional detached host so sessions survive Quit (evaluate Claude `--bg`/`attach`).
-4. Opt-in Codex hooks installer (with trust explanation) for approval detection.
-5. Token usage from Claude statusline JSON (measured) — clearly labelled.
-6. Cross-session conflict detection on overlapping modified files across worktrees.
-7. Code signing / notarization, updater with signature verification.
-8. i18n (French first).
+Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
+
+1. A.3 Quotas & usage from the Claude statusline (measured; cost labelled *client estimate*), Codex documented fields.
+2. A.2 AI memory between sessions (opt-in, explicit consent), local MCP server, catch-up of old sessions.
+3. A.5 Discovery of sessions started elsewhere (`claude agents --json`; Codex best effort, flagged).
+4. A.7 Notifications: sound, per-session mute, grouping, click opens the session.
+5. A.4 Organization: groups, pinning, colors, templates, Ctrl+K, FTS5 search, exports, open in editor, broadcast, scheduled prompts.
+6. A.6 Worktrees end to end (changes panel, confirmed commit, proposed merge).
+7. A.8 Secret vault in the OS keychain.
+8. B.5 shells, B.4 Linux validated, B.1 Gemini CLI + OpenCode, then B.2/B.3/B.6/B.7/B.9; B.8 proposal only.
+9. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
 
 ## Technical risks
 
@@ -45,5 +51,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | Claude hook trust dialog in new folders | Status estimated until trusted | UI explains; `estimated` badge |
 | Codex hooks need hash-trust | No approval detection | opt-in installation, honest UI |
 | CLI flag / event drift between versions | Launch failures or missing statuses | version shown, live smoke test, capability gating |
+| Session host left running | Background process after quit | Exits after 60 s without session and UI; single host per profile (lock file) |
+| Host and UI versions differ after an update | Incompatible protocol | Idle host replaced automatically; busy host kept, UI falls back to in-process sessions and says so |
 | Orphaned processes after crash | Resource leak | PID persisted, orphan reconciliation at startup (on Windows the OS closes the ConPTY and terminates children) |
 | macOS notarization / Windows signing | Install friction | docs/RELEASE.md |

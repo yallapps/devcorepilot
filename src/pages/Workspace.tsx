@@ -1,11 +1,12 @@
 import { Columns2, Grid2x2, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ProviderMark, StatusBadge } from "../components/badges";
 import { QueuePanel } from "../components/sessions/QueuePanel";
 import { SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
 import { TerminalView } from "../components/terminal/TerminalView";
 import { Button, ConfirmDialog, EmptyState, IconButton, Tooltip } from "../components/ui";
+import { api } from "../lib/api";
 import type { Session } from "../lib/types";
 import { cn, sessionLifecycle } from "../lib/utils";
 import { selectSessionsSorted, useApp, type Layout } from "../stores/app";
@@ -45,7 +46,7 @@ function NotLive({ session }: { session: Session }) {
       title={lc === "orphaned" ? "Orphaned process" : session.status === "failed" ? "Session failed" : "Session ended"}
       body={
         lc === "resumable"
-          ? "The process has exited. Resume reopens the conversation through the provider's official resume command — the previous terminal screen is not restored."
+          ? "The process has exited. Resume reopens the conversation through the provider's official resume command (no terminal output was saved for this run)."
           : lc === "orphaned"
             ? "A process from a previous DevCorePilot run may still be alive. Its terminal cannot be re-attached."
             : "No provider session id was captured, so this session can only be inspected."
@@ -60,6 +61,43 @@ function NotLive({ session }: { session: Session }) {
         ) : undefined
       }
     />
+  );
+}
+
+/** Ended session: its last saved terminal output (read-only) under a compact action bar. */
+function EndedView({ session }: { session: Session }) {
+  const cmd = useSessionCommands();
+  const lc = sessionLifecycle(session);
+  const [hasOutput, setHasOutput] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    api
+      .sessionSavedScrollback(session.id)
+      .then((b) => !cancelled && setHasOutput(b.byteLength > 0))
+      .catch(() => !cancelled && setHasOutput(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [session.id]);
+  if (hasOutput === null) return null;
+  if (!hasOutput || lc === "orphaned") return <NotLive session={session} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="flex shrink-0 items-center gap-3 border-b border-border bg-bg-subtle px-3 py-1.5 text-xs text-fg-muted">
+        <span>
+          <b className="text-fg">{session.status === "failed" ? "Session failed." : "Session ended."}</b> Last saved output, read-only.
+        </span>
+        {lc === "resumable" && (
+          <Button size="sm" variant="primary" className="ml-auto" loading={busy} onClick={async () => { setBusy(true); await cmd.resume(session); setBusy(false); }}>
+            <RotateCcw /> Resume session
+          </Button>
+        )}
+      </div>
+      <div className="min-h-0 flex-1">
+        <TerminalView sessionId={session.id} live={false} />
+      </div>
+    </div>
   );
 }
 
@@ -121,7 +159,7 @@ function PaneView({ index }: { index: number }) {
           </Group>
         ) : (
           <div className="h-full bg-bg">
-            <NotLive session={session} />
+            <EndedView session={session} />
           </div>
         )}
       </div>

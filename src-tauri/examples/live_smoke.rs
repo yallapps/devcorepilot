@@ -9,13 +9,13 @@
 
 use devcorepilot_lib::db::Database;
 use devcorepilot_lib::db::repo::{self, SessionRecord};
-use devcorepilot_lib::hooks::HookServer;
-use devcorepilot_lib::providers::HookEndpoint;
+use devcorepilot_lib::pty::remote::RemoteBackend;
+use devcorepilot_lib::pty::{LocalBackend, PtyBackend, scrollback_dir};
 use devcorepilot_lib::session::{
     CreateSessionRequest, NotificationKind, SessionManager, SessionSink,
 };
 use parking_lot::Mutex;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 struct PrintSink {
@@ -72,36 +72,26 @@ fn main() {
         };
         db.with(|c| repo::provider_config_set(c, &cfg)).unwrap();
     }
-    let cell: Arc<OnceLock<Arc<SessionManager>>> = Arc::new(OnceLock::new());
-    let c2 = cell.clone();
-    let server = HookServer::start(Arc::new(move |m| {
-        println!(
-            "[hook] {}",
-            m.payload
-                .get("hook_event_name")
-                .or(m.payload.get("type"))
-                .map(|v| v.to_string())
-                .unwrap_or_default()
-        );
-        if let Some(mgr) = c2.get() {
-            mgr.handle_hook(m);
-        }
-    }))
-    .unwrap();
     let sink = Arc::new(PrintSink {
         last: Mutex::new(String::new()),
     });
-    let mgr = SessionManager::new(
-        db.clone(),
-        sink,
-        Some(HookEndpoint {
-            relay_executable: relay,
-            port: server.port,
-            token: server.token.clone(),
-        }),
-        dir.clone(),
-    );
-    let _ = cell.set(mgr.clone());
+    // DCP_SMOKE_HOST=1: sessions run in the real detached host process (persistent mode).
+    let host_mode = std::env::var_os("DCP_SMOKE_HOST").is_some();
+    let remote = host_mode.then(|| {
+        RemoteBackend::connect_or_launch_with(&dir, "smoke", Some(&relay)).expect("session host")
+    });
+    let backend: Arc<dyn PtyBackend> = match &remote {
+        Some(r) => {
+            println!("[host] connected to devcorepilot-host pid {}", r.hello.pid);
+            r.clone()
+        }
+        None => {
+            let b = LocalBackend::new(Some(scrollback_dir(&dir)));
+            b.start_hook_server(relay.clone()).unwrap();
+            b
+        }
+    };
+    let mut mgr = SessionManager::new(db.clone(), sink.clone(), backend, dir.clone());
 
     let rec = mgr
         .create(CreateSessionRequest {
@@ -138,6 +128,50 @@ fn main() {
             println!("[result] last agent message: {:?}", r.last_message);
             break;
         }
+    }
+    if let (Some(ui1), true) = (&remote, turn_done) {
+        // Persistent mode: start a second turn, then quit the "UI" while the agent works.
+        println!("[host] sending a second prompt, then disconnecting the UI…");
+        mgr.submit_prompt(&rec.id, "Reply with exactly SECOND")
+            .expect("second prompt");
+        ui1.disconnect();
+        drop(mgr);
+        let pid = rec.pid.unwrap_or_default();
+        std::thread::sleep(Duration::from_secs(30));
+        println!(
+            "[host] agent process alive while no UI is connected: {}",
+            devcorepilot_lib::session::process::is_alive(pid as u32)
+        );
+        let ui2 =
+            RemoteBackend::connect_or_launch_with(&dir, "smoke", Some(&relay)).expect("reconnect");
+        println!(
+            "[host] reconnected: host pid {}, live sessions {}",
+            ui2.hello.pid,
+            ui2.hello.live.len()
+        );
+        mgr = SessionManager::new(db.clone(), sink.clone(), ui2.clone(), dir.clone());
+        let r = db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+        println!(
+            "[host] re-adopted: {} · status {} ({}) · last message {:?}",
+            mgr.is_running(&rec.id),
+            r.status,
+            r.status_confidence,
+            r.last_message
+        );
+        let replay = Arc::new(Mutex::new(0usize));
+        let (m4, id4, rp) = (mgr.clone(), rec.id.clone(), replay.clone());
+        mgr.attach(
+            &rec.id,
+            Box::new(move |b| {
+                answer_like_xterm(&m4, &id4, b);
+                *rp.lock() += b.len();
+            }),
+        )
+        .unwrap();
+        println!(
+            "[host] scrollback replayed to the new UI: {} bytes",
+            replay.lock()
+        );
     }
     let text = strip_ansi(&String::from_utf8_lossy(&screen.lock()));
     let tail: String = text
@@ -190,6 +224,9 @@ fn main() {
         while mgr.is_running(&rec.id) && t.elapsed() < Duration::from_secs(10) {
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+    if host_mode && let Ok(ui) = RemoteBackend::connect(&dir, "smoke") {
+        println!("[host] shutting the host down: {:?}", ui.shutdown(true));
     }
     for e in db
         .with(|c| repo::event_list(c, Some(&rec.id), 50))

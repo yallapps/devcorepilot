@@ -5,7 +5,7 @@ import { RightPanel } from "./components/layout/RightPanel";
 import { Sidebar } from "./components/layout/Sidebar";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
-import { api, isTauri, onQuitRequested, onSessionUpdated } from "./lib/api";
+import { api, isTauri, onQuitRequested, onSessionBackendChanged, onSessionUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
 import { Dashboard } from "./pages/Dashboard";
 import { ProjectDetail } from "./pages/ProjectDetail";
@@ -49,41 +49,63 @@ function Toaster() {
   );
 }
 
-/** Explicit Hide / Quit choice. Quit stops sessions; they remain resumable through their provider. */
+/**
+ * Explicit Hide / Quit choice. With the session host, Quit leaves sessions running in the
+ * background (the next start re-attaches them); "Stop & quit" ends them. In-process sessions
+ * always stop on Quit and stay resumable through their provider.
+ */
 function QuitDialog() {
   const sessions = useApp((s) => s.sessions);
+  const info = useApp((s) => s.info);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"keep" | "stop" | null>(null);
   const running = Object.values(sessions).filter((s) => s.live);
+  const persistent = info?.sessionBackend === "detached-host";
+  const n = running.length;
+  const plural = n > 1 ? "s" : "";
   useEffect(() => {
     if (!isTauri) return;
     const un = onQuitRequested(() => setOpen(true));
     return () => void un.then((f) => f());
   }, []);
+  const quit = async (stop: boolean) => {
+    setBusy(stop ? "stop" : "keep");
+    await api.appQuit(stop);
+  };
   return (
     <Dialog
       open={open}
       onOpenChange={setOpen}
       title="Quit DevCorePilot?"
-      width="max-w-md"
+      width="max-w-lg"
       footer={
         <>
           <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
           <Button onClick={async () => { setOpen(false); await api.appHide(); }}>Hide to tray</Button>
-          <Button variant="danger" loading={busy} onClick={async () => { setBusy(true); await api.appQuit(); }}>
-            {running.length ? `Stop ${running.length} session${running.length > 1 ? "s" : ""} & quit` : "Quit"}
+          {persistent && n > 0 && (
+            <Button loading={busy === "keep"} disabled={busy !== null} onClick={() => void quit(false)}>
+              Quit, keep {n} running
+            </Button>
+          )}
+          <Button variant="danger" loading={busy === "stop"} disabled={busy !== null} onClick={() => void quit(true)}>
+            {n ? `Stop ${n} session${plural} & quit` : "Quit"}
           </Button>
         </>
       }
     >
       <div className="text-[13px] text-fg-muted">
-        {running.length > 0 ? (
+        {n === 0 ? (
+          "No session is running."
+        ) : persistent ? (
           <>
-            <b className="text-fg">{running.length} session{running.length > 1 ? "s are" : " is"} running.</b> Quitting stops their processes. Their
-            metadata is saved and conversations can be resumed through the provider later. Hide keeps them running in the background.
+            <b className="text-fg">{n} session{plural} {n > 1 ? "are" : "is"} running in the session host.</b> They can keep running after
+            you quit; DevCorePilot re-attaches them next time it starts. Stopping ends their processes; conversations stay resumable.
           </>
         ) : (
-          "No session is running."
+          <>
+            <b className="text-fg">{n} session{plural} {n > 1 ? "are" : "is"} running.</b> Quitting stops their processes. Their
+            metadata is saved and conversations can be resumed through the provider later. Hide keeps them running in the background.
+          </>
         )}
       </div>
     </Dialog>
@@ -141,7 +163,11 @@ export default function App() {
     if (!isTauri) return;
     void boot();
     const un = onSessionUpdated((s) => upsertSession({ ...s, live: s.pid != null && !s.endedAt }));
-    return () => void un.then((f) => f());
+    const un2 = onSessionBackendChanged(() => useApp.getState().bumpBackendEpoch());
+    return () => {
+      void un.then((f) => f());
+      void un2.then((f) => f());
+    };
   }, [boot, upsertSession]);
 
   if (!isTauri) {

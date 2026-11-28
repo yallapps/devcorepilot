@@ -32,7 +32,9 @@ const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, 
 export const api = {
   // app
   appInfo: () => call<AppInfo>("app_info"),
-  appQuit: () => call<void>("app_quit"),
+  appQuit: (stopSessions = true) => call<void>("app_quit", { stopSessions }),
+  autostartGet: () => call<boolean>("autostart_get"),
+  autostartSet: (enabled: boolean) => call<boolean>("autostart_set", { enabled }),
   appHide: () => call<void>("app_hide"),
   dbBackup: (targetDir: string) => call<string>("db_backup", { targetDir }),
   settingsGet: () => call<Record<string, unknown>>("settings_get"),
@@ -58,6 +60,8 @@ export const api = {
   sessionStop: (id: string) => call<void>("session_stop", { id }),
   sessionsStopAll: () => call<number>("sessions_stop_all"),
   sessionKillOrphan: (id: string) => call<void>("session_kill_orphan", { id }),
+  /** Last terminal output saved on disk (raw bytes), for read-only replay of ended sessions. */
+  sessionSavedScrollback: (id: string) => call<ArrayBuffer>("session_saved_scrollback", { id }),
   sessionRename: (id: string, name: string) => call<void>("session_rename", { id, name }),
   sessionArchive: (id: string, archived: boolean) => call<void>("session_archive", { id, archived }),
   sessionDelete: (id: string) => call<void>("session_delete", { id }),
@@ -118,4 +122,9 @@ export function onSessionUpdated(cb: (s: Omit<Session, "live">) => void): Promis
 
 export function onQuitRequested(cb: () => void): Promise<UnlistenFn> {
   return listen("quit-requested", () => cb());
+}
+
+/** The session host connection was re-established: terminal views must re-attach. */
+export function onSessionBackendChanged(cb: () => void): Promise<UnlistenFn> {
+  return listen("session-backend-changed", () => cb());
 }

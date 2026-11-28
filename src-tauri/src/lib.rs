@@ -8,6 +8,7 @@ pub mod features;
 pub mod git;
 pub mod hooks;
 pub mod providers;
+pub mod pty;
 pub mod session;
 pub mod state;
 
@@ -18,6 +19,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 pub use hooks::run_relay;
+pub use pty::host::run_host;
 
 fn show_main(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -27,60 +29,118 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+fn local_backend(data_dir: &std::path::Path) -> std::io::Result<Arc<dyn pty::PtyBackend>> {
+    let b = pty::LocalBackend::new(Some(pty::scrollback_dir(data_dir)));
+    if let Err(e) = b.start_hook_server(std::env::current_exe()?) {
+        log::error!("hook server unavailable, statuses will be estimated: {e}");
+    }
+    Ok(b)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info")).init();
 
-    tauri::Builder::default()
+    let isolated = std::env::var_os("DEVCOREPILOT_DATA_DIR").is_some();
+    let mut builder = tauri::Builder::default();
+    if !isolated {
+        // One UI per profile: a second launch focuses the running window (two UIs would fight
+        // over the session host).
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }));
+    }
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--background"]),
+        ))
         .setup(|app| {
-            let data_dir = app.path().app_data_dir()?;
+            // DEVCOREPILOT_DATA_DIR: isolated profile (end-to-end tests, portable use).
+            let data_dir = match std::env::var_os("DEVCOREPILOT_DATA_DIR") {
+                Some(d) => std::path::PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(&data_dir)?;
             let db = Arc::new(db::Database::open(&data_dir.join("devcorepilot.db"))?);
+            let setting = |key: &str, default: bool| {
+                db.with(|c| db::repo::setting_get(c, key))
+                    .ok()
+                    .flatten()
+                    .and_then(|v| v.as_bool())
+                    .unwrap_or(default)
+            };
 
-            // Session manager needs the hook endpoint, and the hook server needs the manager:
-            // tie the knot through a OnceLock.
-            let manager_cell: Arc<std::sync::OnceLock<Arc<session::SessionManager>>> =
-                Arc::new(std::sync::OnceLock::new());
-            let cell = manager_cell.clone();
-            let hook_endpoint = match hooks::HookServer::start(Arc::new(move |msg| {
-                if let Some(m) = cell.get() {
-                    m.handle_hook(msg);
+            // Sessions live in the detached host when persistent mode is on (TD-007); otherwise,
+            // or if the host cannot be reached, in this process.
+            let version = app.package_info().version.to_string();
+            let mut backend_note = None;
+            let backend: Arc<dyn pty::PtyBackend> = if setting("sessions.persistent", true) {
+                match pty::remote::RemoteBackend::connect_or_launch(&data_dir, &version) {
+                    Ok(b) => {
+                        log::info!("connected to session host (pid {})", b.hello.pid);
+                        b
+                    }
+                    Err(e) => {
+                        log::error!("session host unavailable, using in-process sessions: {e}");
+                        backend_note = Some(e.to_string());
+                        local_backend(&data_dir)?
+                    }
                 }
-            })) {
-                Ok(server) => Some(providers::HookEndpoint {
-                    relay_executable: std::env::current_exe()?,
-                    port: server.port,
-                    token: server.token,
-                }),
-                Err(e) => {
-                    log::error!("hook server unavailable, statuses will be estimated: {e}");
-                    None
-                }
+            } else {
+                local_backend(&data_dir)?
             };
             let sink = Arc::new(state::TauriSink {
                 app: app.handle().clone(),
                 db: db.clone(),
             });
-            let manager =
-                session::SessionManager::new(db.clone(), sink, hook_endpoint, data_dir.clone());
-            let _ = manager_cell.set(manager.clone());
-            match manager.reconcile_on_startup() {
-                Ok((o, r)) if o + r > 0 => {
-                    log::info!("startup reconciliation: {o} orphaned, {r} recovered")
+            let manager = session::SessionManager::new(db.clone(), sink, backend, data_dir.clone());
+            {
+                // Reconnect to (or restart) the host if its connection drops; in-process otherwise.
+                let (dir, ver) = (data_dir.clone(), version.clone());
+                manager.set_reconnector(Box::new(move || {
+                    match pty::remote::RemoteBackend::connect_or_launch(&dir, &ver) {
+                        Ok(b) => Some(b as Arc<dyn pty::PtyBackend>),
+                        Err(e) => {
+                            log::error!("cannot reconnect to the session host: {e}");
+                            local_backend(&dir).ok()
+                        }
+                    }
+                }));
+            }
+            match manager.reconcile_detailed() {
+                Ok((o, r)) => {
+                    if o + r.len() > 0 {
+                        log::info!(
+                            "startup reconciliation: {o} orphaned, {} recovered",
+                            r.len()
+                        );
+                    }
+                    if !r.is_empty() && setting("sessions.restoreAfterRestart", false) {
+                        let m = manager.clone();
+                        std::thread::spawn(move || {
+                            let n = m.restore(&r);
+                            log::info!("restored {n} session(s) after restart");
+                        });
+                    }
                 }
                 Err(e) => log::error!("startup reconciliation failed: {e}"),
-                _ => {}
             }
             app.manage(Arc::new(state::AppState {
                 db,
                 sessions: manager,
                 data_dir,
                 quitting: Default::default(),
+                backend_note,
             }));
+            // Started at login with `--background`: stay in the tray.
+            if !std::env::args().any(|a| a == "--background") {
+                show_main(app.handle());
+            }
 
             // Tray: the app keeps running (and sessions keep working) while the window is hidden.
             let show = MenuItem::with_id(app, "show", "Show DevCorePilot", true, None::<&str>)?;
@@ -142,6 +202,9 @@ pub fn run() {
             commands::app_info,
             commands::app_quit,
             commands::app_hide,
+            commands::autostart_get,
+            commands::autostart_set,
+            commands::session_saved_scrollback,
             commands::db_backup,
             commands::settings_get,
             commands::setting_set,
@@ -195,8 +258,11 @@ pub fn run() {
         .expect("error while building DevCorePilot")
         .run(|app, event| {
             if let RunEvent::Exit = event {
-                // Never leak agent processes when the app exits.
-                if let Some(state) = app.try_state::<Arc<state::AppState>>() {
+                // In-process sessions must not leak when the app exits. Sessions owned by the
+                // detached host keep running (that is the point of persistent mode).
+                if let Some(state) = app.try_state::<Arc<state::AppState>>()
+                    && state.sessions.backend_kind() == pty::BackendKind::InProcess
+                {
                     state.sessions.stop_all();
                 }
             }

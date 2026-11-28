@@ -14,7 +14,7 @@ use std::time::Duration;
 
 const MAX_PAYLOAD: u64 = 1024 * 1024;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookMessage {
     pub token: String,
     pub session: String,

@@ -36,6 +36,9 @@ interface AppStore {
   navigate: (r: Route) => void;
 
   info: AppInfo | null;
+  /** Incremented when the session host connection is replaced (terminals re-attach). */
+  backendEpoch: number;
+  bumpBackendEpoch: () => void;
   booted: boolean;
   bootError: string | null;
   boot: () => Promise<void>;
@@ -109,6 +112,11 @@ export const useApp = create<AppStore>((set, get) => ({
   navigate: (route) => set({ route }),
 
   info: null,
+  backendEpoch: 0,
+  bumpBackendEpoch: () => {
+    set((s) => ({ backendEpoch: s.backendEpoch + 1 }));
+    void api.appInfo().then((info) => set({ info })).catch(() => {});
+  },
   booted: false,
   bootError: null,
   boot: async () => {

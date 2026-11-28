@@ -136,6 +136,11 @@ export function SessionMenu({ session }: { session: Session }) {
               <Play /> Resume
             </MenuItem>
           )}
+          {lc !== "live" && (
+            <MenuItem onSelect={() => cmd.open(session)}>
+              <SquareTerminal /> View last output
+            </MenuItem>
+          )}
           <MenuItem
             onSelect={() => {
               setName(session.name);

@@ -12,6 +12,8 @@ pub struct AppState {
     pub sessions: Arc<SessionManager>,
     pub data_dir: PathBuf,
     pub quitting: AtomicBool,
+    /// Why the detached session host is not used, if persistent mode is on but unavailable.
+    pub backend_note: Option<String>,
 }
 
 /// Bridges session events to the webview and to native OS notifications.
@@ -34,6 +36,9 @@ impl TauriSink {
 impl SessionSink for TauriSink {
     fn session_updated(&self, rec: &SessionRecord) {
         let _ = self.app.emit("session-updated", rec);
+    }
+    fn backend_changed(&self) {
+        let _ = self.app.emit("session-backend-changed", ());
     }
 
     fn notify(&self, kind: NotificationKind, title: &str, body: &str) {

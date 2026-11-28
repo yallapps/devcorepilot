@@ -16,7 +16,7 @@ organized — with no account and no cloud backend.
 | Agents | Auto-detection of Claude Code and Codex (path, version, credentials presence), custom executable paths, extra launch arguments (permission-bypass flags are refused) |
 | Sessions | Real CLI processes in PTYs (ConPTY / openpty), several at once, names, projects, search & filters, archive, history |
 | Status | Working / Needs input / Ready / Stopped / Failed — **measured** from documented hooks (Claude Code) and `notify` (Codex), otherwise explicitly marked *estimated* |
-| Persistence | SQLite with versioned migrations and automatic pre-migration backup; crash reconciliation (orphaned vs resumable vs historical sessions) |
+| Persistence | Sessions survive closing and quitting the app (detached session host), saved terminal output for ended sessions, optional restore after a reboot and launch at login; SQLite with versioned migrations and pre-migration backup; crash reconciliation |
 | Resume | `claude --resume <id>` (id pre-assigned with `--session-id`), `codex resume <id>` (id captured from the session) |
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
@@ -26,7 +26,7 @@ organized — with no account and no cloud backend.
 | Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
 | Project memory | Architecture, conventions, decisions, dependencies, issues, instructions — edit, export, delete |
 | Analytics | Sessions and agent run time per day / provider / project — measured only, no invented tokens or costs |
-| Desktop | Tray, Hide vs Quit vs Stop vs Stop all, native notifications, dark & light themes, shortcuts |
+| Desktop | Tray, Hide vs Quit (keep or stop sessions) vs Stop all, launch at login, single instance, native notifications, dark & light themes, shortcuts |
 
 ## Requirements
 
@@ -57,7 +57,12 @@ cd src-tauri && cargo build && cargo build --example live_smoke
 ./target/debug/examples/live_smoke claude-code /path/to/trusted/project "Reply with exactly OK"
 DCP_SMOKE_RESUME=1 ./target/debug/examples/live_smoke claude-code /path/to/project "Reply with OK"
 DCP_SMOKE_EXTRA="-c model=<model>" ./target/debug/examples/live_smoke codex /path/to/trusted/project "Reply with OK"
+# Through the real detached session host: second turn while the UI is disconnected, then re-adoption.
+DCP_SMOKE_HOST=1 ./target/debug/examples/live_smoke claude-code /path/to/trusted/project "Reply with exactly OK"
 ```
+
+`DEVCOREPILOT_DATA_DIR=<folder>` runs the app on an isolated profile (own database and session host), which is how
+the UI is driven end to end without touching your real data.
 
 ## Documentation
 
@@ -65,13 +70,16 @@ DCP_SMOKE_EXTRA="-c model=<model>" ./target/debug/examples/live_smoke codex /pat
 - [Technical decisions](docs/TECHNICAL_DECISIONS.md)
 - [Provider capabilities](docs/PROVIDER_CAPABILITIES.md) — what each CLI officially supports, and what DevCorePilot relies on
 - [Roadmap & feature matrix](docs/ROADMAP.md)
+- [Competitive analysis & plan](docs/COMPETITIVE_ANALYSIS.md)
+- [Changelog](CHANGELOG.md)
 - [Release, signing & notarization](docs/RELEASE.md)
 
 ## Known limitations
 
-- **Sessions do not survive Quit.** Closing the window hides DevCorePilot (sessions keep running);
-  Quit stops them. Conversations stay resumable through the provider, but a live terminal cannot be
-  re-attached after the app process exits (TD-007).
+- **Processes cannot survive a reboot.** After a restart, sessions that were running can be relaunched through the
+  provider's resume (opt-in); the screen is then the provider's own redraw of the conversation (saved output is
+  kept per session, not per run). A host started by an older version with a different protocol keeps its sessions, but
+  the new UI cannot attach to them until they end (it says so in Settings).
 - **Codex status is partly estimated.** Codex only reports turn completion through a documented
   channel; "working" and "needs approval" are not reported without user-trusted Codex hooks. A turn
   that ends with an API error sends no notification, so the status stays *Working (estimated)*.

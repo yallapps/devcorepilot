@@ -159,6 +159,20 @@ impl SessionState {
             SessionState::Unknown => "unknown",
         }
     }
+
+    pub fn parse(s: &str) -> Option<Self> {
+        [
+            SessionState::Starting,
+            SessionState::Working,
+            SessionState::WaitingForInput,
+            SessionState::Ready,
+            SessionState::Stopped,
+            SessionState::Failed,
+            SessionState::Unknown,
+        ]
+        .into_iter()
+        .find(|st| st.as_str() == s)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

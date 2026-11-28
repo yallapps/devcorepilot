@@ -1,10 +1,10 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DatabaseBackup, FolderOpen, Moon, Monitor, Sun } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { ProviderSetup } from "./Provider";
 import { Button, Card, Input, Kbd, PageHeader, Select, Switch } from "../components/ui";
-import { api, errorMessage } from "../lib/api";
+import { api, errorMessage, isTauri } from "../lib/api";
 import { cn } from "../lib/utils";
 import { useApp } from "../stores/app";
 
@@ -41,6 +41,49 @@ export const shortcuts: { keys: string; action: string }[] = [
   { keys: "Ctrl/⌘ Shift C / V", action: "Copy / paste in terminal" },
   { keys: "Ctrl/⌘ ,", action: "Settings" },
 ];
+
+/** Where sessions actually live right now (measured, from the backend). */
+function PersistenceStatus() {
+  const info = useApp((s) => s.info);
+  if (!info) return null;
+  const detached = info.sessionBackend === "detached-host";
+  return (
+    <div className={cn("mb-1 rounded-md border px-3 py-2 text-xs", detached ? "border-border text-fg-muted" : "border-warning/40 text-fg-muted")}>
+      {detached ? (
+        <><b className="text-fg">Session host active.</b> Running sessions survive closing and quitting DevCorePilot.</>
+      ) : (
+        <>
+          <b className="text-fg">Sessions run inside DevCorePilot.</b> Quitting stops them (conversations stay resumable).
+          {info.backendNote && <div className="mt-1 text-fg-subtle">Session host unavailable: {info.backendNote}</div>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function AutostartField() {
+  const toast = useApp((s) => s.toast);
+  const [enabled, setEnabled] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!isTauri) return;
+    api.autostartGet().then(setEnabled).catch(() => setEnabled(false));
+  }, []);
+  return (
+    <Field label="Launch at login" hint="Starts DevCorePilot in the tray when you log in, so persistent sessions and restoration are ready.">
+      <Switch
+        checked={Boolean(enabled)}
+        disabled={enabled === null}
+        onCheckedChange={async (v) => {
+          try {
+            setEnabled(await api.autostartSet(v));
+          } catch (e) {
+            toast({ kind: "error", title: "Could not change launch at login", body: errorMessage(e) });
+          }
+        }}
+      />
+    </Field>
+  );
+}
 
 export function SettingsPage() {
   const { theme, setTheme, settings, setSetting, info, toast } = useApp();
@@ -94,6 +137,14 @@ export function SettingsPage() {
         </Section>
 
         <Section id="behavior" title="Session behavior & startup">
+          <PersistenceStatus />
+          <Field label="Persistent sessions" hint="Sessions run in a background session host and survive closing or quitting DevCorePilot. Takes effect at next start.">
+            {toggle("sessions.persistent")}
+          </Field>
+          <Field label="Restore sessions after a restart" hint="Sessions that were running when the computer or DevCorePilot went down are resumed through the agent's own resume command. Off by default.">
+            {toggle("sessions.restoreAfterRestart", false)}
+          </Field>
+          <AutostartField />
           <Field label="Closing the window hides DevCorePilot" hint="Sessions keep running in the background; quit from the tray icon. When off, closing asks to quit.">
             {toggle("behavior.closeToTray")}
           </Field>

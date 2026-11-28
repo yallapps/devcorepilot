@@ -41,6 +41,9 @@ pub struct AppInfo {
     schema_version: i64,
     git_version: Option<String>,
     running_sessions: usize,
+    /// "detached-host" (sessions survive Quit) or "in-process".
+    session_backend: crate::pty::BackendKind,
+    backend_note: Option<String>,
 }
 
 #[tauri::command]
@@ -57,29 +60,71 @@ pub async fn app_info(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppRes
             schema_version: st.db.schema_version()?,
             git_version: git::version(),
             running_sessions: st.sessions.running_ids().len(),
+            session_backend: st.sessions.backend_kind(),
+            backend_note: st.backend_note.clone(),
         })
     })
     .await
 }
 
-/// Quit the application. Running sessions are stopped (they stay resumable through their provider).
+/// Quit the application. In-process sessions are always stopped (they stay resumable through
+/// their provider). Sessions owned by the detached host keep running unless `stop_sessions`.
 #[tauri::command]
-pub async fn app_quit(app: AppHandle, state: State<'_, Arc<AppState>>) -> AppResult<()> {
+pub async fn app_quit(
+    app: AppHandle,
+    state: State<'_, Arc<AppState>>,
+    stop_sessions: Option<bool>,
+) -> AppResult<()> {
     state
         .quitting
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let st = state.inner().clone();
+    let stop = stop_sessions.unwrap_or(true)
+        || st.sessions.backend_kind() == crate::pty::BackendKind::InProcess;
     blocking(move || {
-        st.sessions.stop_all();
-        let end = std::time::Instant::now() + std::time::Duration::from_secs(4);
-        while !st.sessions.running_ids().is_empty() && std::time::Instant::now() < end {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        if stop {
+            st.sessions.stop_all();
+            let end = std::time::Instant::now() + std::time::Duration::from_secs(4);
+            while !st.sessions.running_ids().is_empty() && std::time::Instant::now() < end {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
         }
         Ok(())
     })
     .await?;
     app.exit(0);
     Ok(())
+}
+
+/// Launch DevCorePilot (in the tray) when the user logs in.
+#[tauri::command]
+pub fn autostart_get(app: AppHandle) -> AppResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch()
+        .is_enabled()
+        .map_err(|e| AppError::Process(e.to_string()))
+}
+
+#[tauri::command]
+pub fn autostart_set(app: AppHandle, enabled: bool) -> AppResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    let al = app.autolaunch();
+    if enabled { al.enable() } else { al.disable() }
+        .map_err(|e| AppError::Process(e.to_string()))?;
+    al.is_enabled()
+        .map_err(|e| AppError::Process(e.to_string()))
+}
+
+/// Last terminal output of a session saved on disk (read-only replay once it has ended).
+#[tauri::command]
+pub async fn session_saved_scrollback(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> AppResult<tauri::ipc::Response> {
+    check_id(&id)?;
+    let st = state.inner().clone();
+    let bytes = blocking(move || Ok(st.sessions.saved_scrollback(&id).unwrap_or_default())).await?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[tauri::command]
@@ -437,7 +482,9 @@ pub async fn session_delete(state: State<'_, Arc<AppState>>, id: String) -> AppR
             "stop the session before deleting it".into(),
         ));
     }
-    state.db.with(|c| repo::session_delete(c, &id))
+    state.db.with(|c| repo::session_delete(c, &id))?;
+    crate::pty::delete_saved_scrollback(&crate::pty::scrollback_dir(&state.data_dir), &id);
+    Ok(())
 }
 
 #[tauri::command]

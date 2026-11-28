@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased — branch `feat/competitive-parity`
+
+### Added
+- **Persistent sessions (detached session host).** Agent sessions run in `devcorepilot-host`, a background process
+  started from the same executable. They survive closing the window **and quitting DevCorePilot**; the next start
+  re-attaches them with their terminal output and measured status. Hooks and exits that happen while DevCorePilot is
+  closed are queued and replayed (no notification popups for them). Setting: *Persistent sessions* (on by default).
+- **Quit dialog** offers *Quit, keep N running* and *Stop N sessions & quit* in persistent mode.
+- **Saved terminal output.** The last 1 MB of every session is kept on disk and shown read-only for ended sessions
+  (*View last output*, and the workspace panel of an ended session).
+- **Restore sessions after a restart** (opt-in): sessions that were running when the computer or DevCorePilot went
+  down are relaunched through the provider's documented resume.
+- **Launch at login** (opt-in): starts DevCorePilot hidden in the tray.
+- Automatic reconnection to the session host if the connection drops; terminal views re-attach.
+- Single instance per profile; `DEVCOREPILOT_DATA_DIR` selects an isolated profile (tests, portable use).
+- `docs/COMPETITIVE_ANALYSIS.md` and a prioritized plan.
+- Live smoke test: `DCP_SMOKE_HOST=1` runs a real agent through the real host, disconnects the UI during a turn and
+  verifies re-adoption and replay.
+
+### Changed
+- Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
+  launches them with a stale environment.
+- TD-007 rewritten (session host); TD-014 to TD-016 added.
+
+### Verified
+- 45 Rust tests (real PTYs, real loopback host, reconnection, replay), 17 frontend tests, clippy and rustfmt clean.
+- Windows 11, live: Claude Code 2.1.332 through the real host process; UI driven through WebView2 + CDP
+  (create → quit keeping the session → relaunch → same PID re-attached → prompt sent → simulated reboot → restored
+  with `--resume` → stop & quit → saved output replay). macOS and Linux: not yet validated.
+
+
 ## 0.1.0 — unreleased
 
 First usable build.

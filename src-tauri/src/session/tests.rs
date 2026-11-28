@@ -47,7 +47,7 @@ fn setup(script: &str) -> (Arc<SessionManager>, Arc<TestSink>, tempfile::TempDir
     })
     .unwrap();
     let sink = Arc::new(TestSink::default());
-    let mgr = SessionManager::new(db, sink.clone(), None, dir.path().to_path_buf());
+    let mgr = SessionManager::in_process(db, sink.clone(), dir.path().to_path_buf(), None);
     (mgr, sink, dir)
 }
 

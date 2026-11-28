@@ -1,4 +1,5 @@
-//! Provider-agnostic session manager: owns PTYs, child processes, scrollback and status.
+//! Provider-agnostic session manager: session lifecycle, status and DB. PTYs are owned by a
+//! [`PtyBackend`] (in-process, or the detached host so sessions survive the UI — TD-007).
 
 pub mod process;
 
@@ -10,18 +11,17 @@ use crate::providers::{
     self, AgentSignal, HookEndpoint, LaunchContext, LaunchMode, NotifyKind, ProviderId,
     SessionState, codex, detect,
 };
-use parking_lot::Mutex;
-use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize, native_pty_system};
+pub use crate::pty::OutputFn;
+#[cfg(test)]
+use crate::pty::strip_terminal_queries;
+use crate::pty::{BackendEvent, BackendKind, PtyBackend, SpawnSpec};
+use parking_lot::{Mutex, RwLock};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
-
-/// Scrollback kept per session for re-attaching views (bytes).
-const SCROLLBACK_CAP: usize = 4 * 1024 * 1024;
 
 /// Runtime markers set by a *parent* Claude Code session (e.g. when DevCorePilot itself was
 /// started from a Claude Code terminal). Inherited, they make an agent behave as a child session
@@ -43,12 +43,12 @@ pub const PARENT_SESSION_MARKERS: &[&str] = &[
     "CLAUDE_PID",
 ];
 
-pub type OutputFn = Box<dyn Fn(&[u8]) + Send + Sync>;
-
 /// Side effects of the session manager towards the UI / OS. Implemented by the Tauri layer.
 pub trait SessionSink: Send + Sync {
     fn session_updated(&self, rec: &SessionRecord);
     fn notify(&self, kind: NotificationKind, title: &str, body: &str);
+    /// The PTY backend was replaced (host reconnection): terminal views must re-attach.
+    fn backend_changed(&self) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,25 +60,14 @@ pub enum NotificationKind {
     SessionFailed,
 }
 
-struct Output {
-    scrollback: Vec<u8>,
-    subscribers: HashMap<u64, OutputFn>,
-}
-
 struct Running {
     provider: ProviderId,
     name: String,
     cwd: PathBuf,
-    pid: Option<u32>,
-    writer: Mutex<Box<dyn Write + Send>>,
-    master: Mutex<Option<Box<dyn MasterPty + Send>>>,
-    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
-    output: Mutex<Output>,
     state: Mutex<(SessionState, bool /* measured */)>,
     /// A documented provider event has been received for this run.
     events_seen: AtomicBool,
     stop_requested: AtomicBool,
-    saw_output: AtomicBool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -94,30 +83,135 @@ pub struct CreateSessionRequest {
     pub rows: Option<u16>,
 }
 
+/// Produces a replacement backend after the detached host connection was lost.
+pub type Reconnector = Box<dyn Fn() -> Option<Arc<dyn PtyBackend>> + Send + Sync>;
+
 pub struct SessionManager {
     db: Arc<Database>,
     sink: Arc<dyn SessionSink>,
-    hook: Option<HookEndpoint>,
+    backend: RwLock<Arc<dyn PtyBackend>>,
+    hook: RwLock<Option<HookEndpoint>>,
+    reconnector: Mutex<Option<Reconnector>>,
+    last_reconnect: Mutex<Option<std::time::Instant>>,
     data_dir: PathBuf,
     running: Mutex<HashMap<String, Arc<Running>>>,
-    next_sub: AtomicU64,
 }
 
 impl SessionManager {
     pub fn new(
         db: Arc<Database>,
         sink: Arc<dyn SessionSink>,
-        hook: Option<HookEndpoint>,
+        backend: Arc<dyn PtyBackend>,
         data_dir: PathBuf,
     ) -> Arc<Self> {
-        Arc::new(Self {
+        let me = Arc::new(Self {
             db,
             sink,
-            hook,
+            hook: RwLock::new(backend.hook_endpoint()),
+            backend: RwLock::new(backend.clone()),
+            reconnector: Mutex::new(None),
+            last_reconnect: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
-            next_sub: AtomicU64::new(1),
-        })
+        });
+        me.install(backend);
+        me
+    }
+
+    /// Use `backend` from now on: adopt its live sessions, then receive its events.
+    fn install(self: &Arc<Self>, backend: Arc<dyn PtyBackend>) {
+        *self.hook.write() = backend.hook_endpoint();
+        *self.backend.write() = backend.clone();
+        // Adopt the host's live sessions *before* receiving events: replayed events (hooks and
+        // exits that happened while no UI was connected) must find their session.
+        let adopted = self.adopt_live();
+        if adopted > 0 {
+            log::info!("re-attached {adopted} session(s) kept running by the session host");
+        }
+        let weak = Arc::downgrade(self);
+        backend.set_event_handler(Arc::new(move |ev, replayed| {
+            if let Some(m) = weak.upgrade() {
+                m.on_backend_event(ev, replayed);
+            }
+        }));
+    }
+
+    /// How to get a new backend if the session host connection drops (e.g. host restarted,
+    /// or another DevCorePilot window took the connection).
+    pub fn set_reconnector(&self, r: Reconnector) {
+        *self.reconnector.lock() = Some(r);
+    }
+
+    fn backend(&self) -> Arc<dyn PtyBackend> {
+        self.backend.read().clone()
+    }
+
+    /// In-process PTYs (no detached host). `relay_executable`: start a hook server whose relay
+    /// is this executable (None = no hooks, statuses estimated).
+    pub fn in_process(
+        db: Arc<Database>,
+        sink: Arc<dyn SessionSink>,
+        data_dir: PathBuf,
+        relay_executable: Option<PathBuf>,
+    ) -> Arc<Self> {
+        let backend = crate::pty::LocalBackend::new(Some(crate::pty::scrollback_dir(&data_dir)));
+        if let Some(exe) = relay_executable
+            && let Err(e) = backend.start_hook_server(exe)
+        {
+            log::error!("hook server unavailable, statuses will be estimated: {e}");
+        }
+        Self::new(db, sink, backend, data_dir)
+    }
+
+    pub fn backend_kind(&self) -> BackendKind {
+        self.backend().kind()
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Re-adopt sessions the detached host kept running while no UI was connected.
+    /// Returns how many sessions were re-attached.
+    pub fn adopt_live(self: &Arc<Self>) -> usize {
+        let mut n = 0;
+        for live in self.backend().live() {
+            if self.is_running(&live.id) {
+                continue;
+            }
+            let Ok(rec) = self.db.with(|c| repo::session_get(c, &live.id)) else {
+                log::warn!("host session {} is unknown to the database", live.id);
+                continue;
+            };
+            let Some(provider) = ProviderId::parse(&rec.provider) else {
+                continue;
+            };
+            let state = SessionState::parse(&rec.status).unwrap_or(SessionState::Unknown);
+            let measured = rec.status_confidence == "measured";
+            self.running.lock().insert(
+                rec.id.clone(),
+                Arc::new(Running {
+                    provider,
+                    name: rec.name.clone(),
+                    cwd: PathBuf::from(&rec.cwd),
+                    state: Mutex::new((state, measured)),
+                    events_seen: AtomicBool::new(measured),
+                    stop_requested: AtomicBool::new(false),
+                }),
+            );
+            let _ = self.db.with(|c| {
+                if rec.ended_at.is_some() || rec.pid.map(|p| p as u32) != live.pid {
+                    repo::session_mark_started(c, &rec.id, live.pid)?;
+                }
+                repo::event_insert(c, &rec.id, "reattached", Some("session host"))
+            });
+            if provider == ProviderId::Codex && rec.provider_session_id.is_none() {
+                self.spawn_codex_id_discovery(rec.id.clone(), PathBuf::from(&rec.cwd));
+            }
+            self.emit(&rec.id);
+            n += 1;
+        }
+        n
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -251,7 +345,7 @@ impl SessionManager {
         self: &Arc<Self>,
         rec: &SessionRecord,
         mode: LaunchMode,
-        size: PtySize,
+        size: (u16, u16),
         initial_prompt: Option<&str>,
     ) -> AppResult<SessionRecord> {
         let provider = ProviderId::parse(&rec.provider)
@@ -269,123 +363,73 @@ impl SessionManager {
         let (exe, _) =
             detect::resolve_executable(adapter.info().executable_name, cfg.custom_path.as_deref())
                 .map_err(AppError::Provider)?;
+        let hook = self.hook.read().clone();
         let spec = adapter.build_launch(&LaunchContext {
             session_id: &rec.id,
             executable: exe,
             cwd: PathBuf::from(&rec.cwd),
             name: &rec.name,
             mode: mode.clone(),
-            hook: self.hook.as_ref(),
+            hook: hook.as_ref(),
             data_dir: self.data_dir.clone(),
             extra_args: &cfg.extra_args,
             initial_prompt,
         })?;
 
         let (program, prefix) = detect::spawn_target(&spec.program);
-        let mut cmd = CommandBuilder::new(&program);
-        cmd.args(prefix.iter().chain(spec.args.iter()));
-        cmd.cwd(&rec.cwd);
-        for k in PARENT_SESSION_MARKERS {
-            cmd.env_remove(k);
-        }
-        for (k, v) in &spec.env {
-            cmd.env(k, v);
-        }
-        if !cfg!(windows) {
-            cmd.env("TERM", "xterm-256color");
-            cmd.env("COLORTERM", "truecolor");
-        }
+        let spawn_spec = SpawnSpec {
+            program: program.to_string_lossy().into_owned(),
+            args: prefix.iter().chain(spec.args.iter()).cloned().collect(),
+            cwd: rec.cwd.clone(),
+            env: agent_environment(&spec.env),
+            cols: size.0,
+            rows: size.1,
+        };
 
-        let pty = native_pty_system()
-            .openpty(size)
-            .map_err(|e| AppError::Process(format!("cannot open PTY: {e}")))?;
-        let mut child = pty
-            .slave
-            .spawn_command(cmd)
-            .map_err(|e| AppError::Process(format!("cannot start {}: {e}", program.display())))?;
-        drop(pty.slave);
-        let pid = child.process_id();
-        let reader = pty
-            .master
-            .try_clone_reader()
-            .map_err(|e| AppError::Process(e.to_string()))?;
-        let writer = pty
-            .master
-            .take_writer()
-            .map_err(|e| AppError::Process(e.to_string()))?;
-        let killer = child.clone_killer();
-
+        // Registered before the process starts: a very short-lived process may report its exit
+        // before `spawn` returns.
         let running = Arc::new(Running {
             provider,
             name: rec.name.clone(),
             cwd: PathBuf::from(&rec.cwd),
-            pid,
-            writer: Mutex::new(writer),
-            master: Mutex::new(Some(pty.master)),
-            killer: Mutex::new(killer),
-            output: Mutex::new(Output {
-                scrollback: Vec::new(),
-                subscribers: HashMap::new(),
-            }),
             state: Mutex::new((SessionState::Starting, true)),
             events_seen: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
-            saw_output: AtomicBool::new(false),
         });
-        self.running.lock().insert(rec.id.clone(), running.clone());
-
+        self.running.lock().insert(rec.id.clone(), running);
         let resumed = matches!(mode, LaunchMode::Resume(_));
         self.db.with(|c| {
-            repo::session_mark_started(c, &rec.id, pid)?;
+            repo::session_mark_started(c, &rec.id, None)?;
             repo::session_set_status(c, &rec.id, "starting", "measured", None)?;
             if let Some(psid) = &spec.provider_session_id {
                 repo::session_set_provider_id(c, &rec.id, psid)?;
             }
+            Ok(())
+        })?;
+        let pid = match self.backend().spawn(&rec.id, spawn_spec) {
+            Ok(pid) => pid,
+            Err(e) => {
+                self.running.lock().remove(&rec.id);
+                return Err(e);
+            }
+        };
+        self.db.with(|c| {
+            repo::session_set_pid(c, &rec.id, pid)?;
             repo::event_insert(
                 c,
                 &rec.id,
                 if resumed { "resumed" } else { "started" },
                 Some(&format!(
-                    "{} (pid {})",
+                    "{} (pid {}, {})",
                     program.display(),
-                    pid.map(|p| p.to_string()).unwrap_or("?".into())
+                    pid.map(|p| p.to_string()).unwrap_or("?".into()),
+                    match self.backend().kind() {
+                        BackendKind::DetachedHost => "session host",
+                        BackendKind::InProcess => "in-process",
+                    }
                 )),
             )
         })?;
-
-        // Reader thread: PTY → scrollback + subscribers.
-        {
-            let me = Arc::downgrade(self);
-            let id = rec.id.clone();
-            let run = running.clone();
-            std::thread::Builder::new()
-                .name(format!("pty-read-{}", &id[..8]))
-                .spawn(move || {
-                    read_loop(reader, &run, |first| {
-                        if first && let Some(m) = me.upgrade() {
-                            m.on_first_output(&id);
-                        }
-                    });
-                })?;
-        }
-        // Waiter thread: exit status → DB, notifications.
-        {
-            let me = Arc::downgrade(self);
-            let id = rec.id.clone();
-            let run = running.clone();
-            std::thread::Builder::new()
-                .name(format!("pty-wait-{}", &rec.id[..8]))
-                .spawn(move || {
-                    let status = child.wait();
-                    // Closing the master unblocks the reader on Windows (ConPTY keeps it open otherwise).
-                    run.master.lock().take();
-                    if let Some(m) = me.upgrade() {
-                        let code = status.as_ref().ok().map(|s| s.exit_code() as i64);
-                        let ok = status.as_ref().map(|s| s.success()).unwrap_or(false);
-                        m.on_exit(&id, &run, code, ok);
-                    }
-                })?;
-        }
         // Codex cannot pre-assign ids: discover it (notify thread-id or observed rollout file).
         if provider == ProviderId::Codex && spec.provider_session_id.is_none() {
             self.spawn_codex_id_discovery(rec.id.clone(), PathBuf::from(&rec.cwd));
@@ -455,10 +499,7 @@ impl SessionManager {
 
     pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
         let run = self.get(id)?;
-        run.writer
-            .lock()
-            .write_all(data)
-            .map_err(|e| AppError::Process(e.to_string()))?;
+        self.backend().write(id, data)?;
         // Without a documented event source, Enter is our only (estimated) signal of activity.
         if data.contains(&b'\r') && !run.events_seen.load(Ordering::Relaxed) {
             let (state, _) = *run.state.lock();
@@ -486,47 +527,32 @@ impl SessionManager {
         payload.extend_from_slice(b"\x1b[200~");
         payload.extend_from_slice(text.replace("\r\n", "\n").as_bytes());
         payload.extend_from_slice(b"\x1b[201~");
-        {
-            let mut w = run.writer.lock();
-            w.write_all(&payload)
-                .map_err(|e| AppError::Process(e.to_string()))?;
-            w.flush().ok();
-        }
+        self.backend().write(id, &payload)?;
         std::thread::sleep(Duration::from_millis(120));
-        run.writer
-            .lock()
-            .write_all(b"\r")
-            .map_err(|e| AppError::Process(e.to_string()))?;
+        self.backend().write(id, b"\r")?;
         self.set_state(id, &run, SessionState::Working, false, None);
         Ok(())
     }
 
     pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
-        let run = self.get(id)?;
-        let guard = run.master.lock();
-        if let Some(m) = guard.as_ref() {
-            m.resize(size(Some(cols), Some(rows)))
-                .map_err(|e| AppError::Process(e.to_string()))?;
-        }
-        Ok(())
+        self.get(id)?;
+        let (cols, rows) = size(Some(cols), Some(rows));
+        self.backend().resize(id, cols, rows)
     }
 
     /// Subscribe to output. The scrollback is replayed first, atomically with registration.
     pub fn attach(&self, id: &str, f: OutputFn) -> AppResult<u64> {
-        let run = self.get(id)?;
-        let sub = self.next_sub.fetch_add(1, Ordering::Relaxed);
-        let mut out = run.output.lock();
-        if !out.scrollback.is_empty() {
-            f(&out.scrollback);
-        }
-        out.subscribers.insert(sub, f);
-        Ok(sub)
+        self.get(id)?;
+        self.backend().attach(id, f)
     }
 
     pub fn detach(&self, id: &str, sub: u64) {
-        if let Ok(run) = self.get(id) {
-            run.output.lock().subscribers.remove(&sub);
-        }
+        self.backend().detach(id, sub);
+    }
+
+    /// Last terminal output saved on disk for a session (kept after it ended).
+    pub fn saved_scrollback(&self, id: &str) -> Option<Vec<u8>> {
+        crate::pty::read_saved_scrollback(&crate::pty::scrollback_dir(&self.data_dir), id)
     }
 
     // ───────────── stop ─────────────
@@ -536,11 +562,7 @@ impl SessionManager {
         run.stop_requested.store(true, Ordering::SeqCst);
         self.db
             .with(|c| repo::event_insert(c, id, "stop_requested", None))?;
-        if let Some(pid) = run.pid {
-            process::kill_tree(pid);
-        }
-        let _ = run.killer.lock().kill();
-        Ok(())
+        self.backend().kill(id)
     }
 
     pub fn stop_all(&self) -> usize {
@@ -576,7 +598,86 @@ impl SessionManager {
 
     // ───────────── events ─────────────
 
+    fn on_backend_event(self: &Arc<Self>, ev: BackendEvent, replayed: bool) {
+        match ev {
+            BackendEvent::FirstOutput { id } => self.on_first_output(&id),
+            BackendEvent::Exited { id, code, success } => {
+                let run = self.running.lock().get(&id).cloned();
+                match run {
+                    // Exits that happened while the UI was away are recorded without a popup.
+                    Some(run) => self.on_exit(&id, &run, code, success, !replayed),
+                    None => self.record_unowned_exit(&id, code, success),
+                }
+            }
+            BackendEvent::Hook { message } => self.handle_hook_inner(message, !replayed),
+            BackendEvent::HostLost => self.on_host_lost(),
+        }
+    }
+
+    /// The detached host connection dropped. Reconnect (at most every 30 s, so two UIs can
+    /// never fight over the host in a loop), re-adopt what is still alive, and record the rest
+    /// as lost.
+    fn on_host_lost(self: &Arc<Self>) {
+        let recent = self
+            .last_reconnect
+            .lock()
+            .is_some_and(|t| t.elapsed() < Duration::from_secs(30));
+        let replacement = if recent {
+            None
+        } else {
+            *self.last_reconnect.lock() = Some(std::time::Instant::now());
+            self.reconnector.lock().as_ref().and_then(|r| r())
+        };
+        if let Some(b) = replacement {
+            log::warn!("session host connection lost; reconnected ({:?})", b.kind());
+            self.install(b);
+            self.sink.backend_changed();
+        } else {
+            log::error!("session host connection lost; no reconnection");
+        }
+        let alive: HashSet<String> = self.backend().live().into_iter().map(|l| l.id).collect();
+        for id in self.running_ids() {
+            if alive.contains(&id) {
+                continue;
+            }
+            let run = self.running.lock().get(&id).cloned();
+            if let Some(run) = run {
+                let _ = self
+                    .db
+                    .with(|c| repo::event_insert(c, &id, "host_lost", None));
+                self.on_exit(&id, &run, None, false, true);
+            }
+        }
+    }
+
+    /// Exit of a session this UI did not adopt (it ended while no UI was connected).
+    fn record_unowned_exit(&self, id: &str, code: Option<i64>, success: bool) {
+        let Ok(rec) = self.db.with(|c| repo::session_get(c, id)) else {
+            return;
+        };
+        if rec.ended_at.is_some() {
+            return;
+        }
+        let _ = self.db.with(|c| {
+            repo::session_mark_ended(c, id, code, if success { "stopped" } else { "failed" })?;
+            repo::event_insert(
+                c,
+                id,
+                "exited",
+                Some(&format!(
+                    "exit code {} (while DevCorePilot was closed)",
+                    code.map(|c| c.to_string()).unwrap_or("?".into())
+                )),
+            )
+        });
+        self.emit(id);
+    }
+
     pub fn handle_hook(&self, msg: HookMessage) {
+        self.handle_hook_inner(msg, true);
+    }
+
+    fn handle_hook_inner(&self, msg: HookMessage, notify: bool) {
         let Ok(run) = self.get(&msg.session) else {
             log::debug!("hook for unknown or finished session ignored");
             return;
@@ -601,10 +702,10 @@ impl SessionManager {
             });
             return;
         }
-        self.apply_signal(&msg.session, &run, sig);
+        self.apply_signal(&msg.session, &run, sig, notify);
     }
 
-    fn apply_signal(&self, id: &str, run: &Arc<Running>, sig: AgentSignal) {
+    fn apply_signal(&self, id: &str, run: &Arc<Running>, sig: AgentSignal, notify: bool) {
         run.events_seen.store(true, Ordering::Relaxed);
         let _ = self.db.with(|c| {
             if let Some(psid) = &sig.provider_session_id {
@@ -622,7 +723,7 @@ impl SessionManager {
         } else {
             self.emit(id);
         }
-        if let Some(n) = sig.notify {
+        if let Some(n) = sig.notify.filter(|_| notify) {
             let display = providers::provider(run.provider).info().display_name;
             let title = format!("{display} · {}", run.name);
             let (kind, body) = match n {
@@ -685,7 +786,7 @@ impl SessionManager {
         }
     }
 
-    fn on_exit(&self, id: &str, run: &Arc<Running>, code: Option<i64>, ok: bool) {
+    fn on_exit(&self, id: &str, run: &Arc<Running>, code: Option<i64>, ok: bool, notify: bool) {
         self.running.lock().remove(id);
         let stopped_by_user = run.stop_requested.load(Ordering::SeqCst);
         let status = if ok || stopped_by_user {
@@ -708,7 +809,8 @@ impl SessionManager {
         self.emit(id);
         let display = providers::provider(run.provider).info().display_name;
         let title = format!("{display} · {}", run.name);
-        if status == "failed" {
+        if !notify {
+        } else if status == "failed" {
             self.sink.notify(
                 NotificationKind::SessionFailed,
                 &title,
@@ -718,7 +820,6 @@ impl SessionManager {
             self.sink
                 .notify(NotificationKind::SessionFinished, &title, "Session ended");
         }
-        let _ = &run.cwd;
     }
 
     fn emit(&self, id: &str) {
@@ -732,8 +833,14 @@ impl SessionManager {
     /// Reconcile sessions the DB believes are alive after an app restart or crash.
     /// Returns (orphans, recovered).
     pub fn reconcile_on_startup(&self) -> AppResult<(usize, usize)> {
+        self.reconcile_detailed().map(|(o, r)| (o, r.len()))
+    }
+
+    /// Like [`Self::reconcile_on_startup`], returning the ids of the recovered sessions (those
+    /// whose process is gone, e.g. after a reboot) so they can be restored.
+    pub fn reconcile_detailed(&self) -> AppResult<(usize, Vec<String>)> {
         let live = self.db.with(repo::sessions_marked_live)?;
-        let (mut orphans, mut recovered) = (0, 0);
+        let (mut orphans, mut recovered) = (0, Vec::new());
         for s in live {
             if self.is_running(&s.id) {
                 continue;
@@ -752,7 +859,7 @@ impl SessionManager {
                         Some(&format!("pid {}", s.pid.unwrap_or_default())),
                     )
                 } else {
-                    recovered += 1;
+                    recovered.push(s.id.clone());
                     repo::session_mark_ended(c, &s.id, None, "stopped")?;
                     repo::event_insert(c, &s.id, "recovered_after_restart", None)
                 }
@@ -760,103 +867,69 @@ impl SessionManager {
         }
         Ok((orphans, recovered))
     }
-}
 
-fn read_loop(mut reader: Box<dyn Read + Send>, run: &Running, mut on_chunk: impl FnMut(bool)) {
-    let mut buf = vec![0u8; 64 * 1024];
-    loop {
-        match reader.read(&mut buf) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => {
-                let chunk = &buf[..n];
-                {
-                    let mut out = run.output.lock();
-                    // Terminal queries must be answered exactly once: never replay them from scrollback.
-                    let (replayable, asks_cursor) = strip_terminal_queries(chunk);
-                    out.scrollback.extend_from_slice(&replayable);
-                    if asks_cursor && out.subscribers.is_empty() {
-                        // No terminal view attached (e.g. ConPTY start-up handshake): answer for it,
-                        // otherwise the child blocks until a view attaches.
-                        let _ = run.writer.lock().write_all(b"\x1b[1;1R");
-                    }
-                    if out.scrollback.len() > SCROLLBACK_CAP {
-                        let excess = out.scrollback.len() - SCROLLBACK_CAP * 3 / 4;
-                        // Cut at a line boundary to avoid replaying half an escape sequence.
-                        let cut = out.scrollback[excess..]
-                            .iter()
-                            .position(|b| *b == b'\n')
-                            .map(|p| excess + p + 1)
-                            .unwrap_or(excess);
-                        out.scrollback.drain(..cut);
-                    }
-                    for f in out.subscribers.values() {
-                        f(chunk);
-                    }
+    /// Relaunch, through the provider's documented resume, sessions that were running when the
+    /// machine or the app went down. Sessions without a known provider id are skipped.
+    pub fn restore(self: &Arc<Self>, ids: &[String]) -> usize {
+        let mut n = 0;
+        for id in ids {
+            match self.resume(id, None, None) {
+                Ok(_) => {
+                    let _ = self
+                        .db
+                        .with(|c| repo::event_insert(c, id, "restored_after_restart", None));
+                    n += 1;
                 }
-                let first = !run.saw_output.swap(true, Ordering::Relaxed);
-                on_chunk(first);
+                Err(e) => log::info!("session {id} not restored: {e}"),
             }
         }
+        n
     }
 }
 
-/// Remove terminal *queries* (cursor position report, device attributes, OSC color queries)
-/// from output kept for replay. Returns the filtered bytes and whether a cursor position
-/// report (`CSI 6n`) was requested.
-pub(crate) fn strip_terminal_queries(input: &[u8]) -> (Vec<u8>, bool) {
-    let mut out = Vec::with_capacity(input.len());
-    let mut asks_cursor = false;
-    let mut i = 0;
-    while i < input.len() {
-        if input[i] == 0x1b && i + 1 < input.len() {
-            let rest = &input[i..];
-            if rest.starts_with(b"\x1b[6n") || rest.starts_with(b"\x1b[?6n") {
-                asks_cursor = true;
-                i += if rest[2] == b'?' { 5 } else { 4 };
-                continue;
-            }
-            // Device attributes: CSI c, CSI 0c, CSI >c, CSI >0c, CSI =c
-            if rest[1] == b'[' {
-                let mut j = 2;
-                if j < rest.len() && matches!(rest[j], b'>' | b'=') {
-                    j += 1;
-                }
-                if j < rest.len() && rest[j] == b'0' {
-                    j += 1;
-                }
-                if j < rest.len() && rest[j] == b'c' {
-                    i += j + 1;
-                    continue;
-                }
-            }
-            // OSC 4/10/11/12 color queries: ESC ] Ps ; ? (BEL | ESC \)
-            if rest[1] == b']'
-                && let Some(end) = rest
-                    .iter()
-                    .position(|b| *b == 0x07)
-                    .map(|p| (p, 1))
-                    .or_else(|| rest.windows(2).position(|w| w == b"\x1b\\").map(|p| (p, 2)))
-            {
-                let body = &rest[2..end.0];
-                if body.ends_with(b";?") && end.0 < 64 {
-                    i += end.0 + end.1;
-                    continue;
-                }
-            }
-        }
-        out.push(input[i]);
-        i += 1;
-    }
-    (out, asks_cursor)
+fn size(cols: Option<u16>, rows: Option<u16>) -> (u16, u16) {
+    (
+        cols.unwrap_or(120).clamp(20, 1000),
+        rows.unwrap_or(32).clamp(5, 500),
+    )
 }
 
-fn size(cols: Option<u16>, rows: Option<u16>) -> PtySize {
-    PtySize {
-        cols: cols.unwrap_or(120).clamp(20, 1000),
-        rows: rows.unwrap_or(32).clamp(5, 500),
-        pixel_width: 0,
-        pixel_height: 0,
+/// Complete environment for an agent: the UI's current environment without parent-session
+/// markers, plus the adapter's variables. Sent in full so a long-lived host never launches
+/// agents with a stale environment.
+pub fn agent_environment(extra: &[(String, String)]) -> Vec<(String, String)> {
+    let is_marker = |k: &str| {
+        PARENT_SESSION_MARKERS.iter().any(|m| {
+            if cfg!(windows) {
+                m.eq_ignore_ascii_case(k)
+            } else {
+                *m == k
+            }
+        })
+    };
+    let mut env: Vec<(String, String)> = std::env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+        .filter(|(k, _)| !is_marker(k))
+        .collect();
+    let mut set = |k: &str, v: &str| {
+        let same = |a: &str| {
+            if cfg!(windows) {
+                a.eq_ignore_ascii_case(k)
+            } else {
+                a == k
+            }
+        };
+        env.retain(|(ek, _)| !same(ek));
+        env.push((k.to_string(), v.to_string()));
+    };
+    if !cfg!(windows) {
+        set("TERM", "xterm-256color");
+        set("COLORTERM", "truecolor");
     }
+    for (k, v) in extra {
+        set(k, v);
+    }
+    env
 }
 
 fn validate_dir(p: &str) -> AppResult<PathBuf> {

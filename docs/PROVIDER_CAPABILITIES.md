@@ -35,7 +35,8 @@ depends on a provider must be traceable to a row in this document.
 | Hook payload | stdin JSON: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, event fields (`message`, `notification_type`, `last_assistant_message`…) | Documented |
 | Transcript location | `~/.claude/projects/<cwd-encoded>/<session-id>.jsonl` (overridable by `CLAUDE_CONFIG_DIR`) | Documented — **line format declared internal/unstable: never parsed as a contract** |
 | Token usage / cost | Statusline JSON (`cost.total_cost_usd` = client-side estimate, `context_window.*` tokens) | Documented — interactive only via statusline command |
-| Background sessions | `--bg`, `claude attach`, `claude agents` | Documented (CLI help) — candidate for a future supervisor mode |
+| Background sessions | `--bg` (with `--resume <id>` continues that session in the background), `claude attach <id|name>`, `logs`, `stop`, `respawn`, `rm` | Documented (CLI help, 2.1.332) — evaluated for TD-007, **not used** for persistence (Claude-only; see below) |
+| List active sessions | `claude agents --json` → `[{pid, cwd, kind: interactive|background, startedAt, sessionId, name, status: idle|busy}]`, `--all` adds completed background sessions, `--cwd` filters | Documented (CLI help) — planned source for discovering sessions started outside DevCorePilot (Lot A.5) |
 | Worktree per session | `-w, --worktree [name]` | Documented (CLI help) |
 
 **Caveats**
@@ -90,3 +91,18 @@ Verified with `src-tauri/examples/live_smoke.rs` and by driving the real app UI.
 | Unknown | after app restart until reconciled | idem |
 
 Each status carries a `confidence` field: `measured` or `estimated`. The UI always shows which.
+
+## Persistence: official Claude background mode vs DevCorePilot session host (2026-11-28)
+
+| Criterion | `claude --bg` + `claude attach` | DevCorePilot session host (TD-007) |
+|---|---|---|
+| Providers | Claude Code only | Every adapter (Claude Code, Codex, future Gemini CLI / OpenCode) |
+| Survives UI quit | Yes (Claude's own supervisor) | Yes |
+| Survives reboot | No process survives; resume by id | No process survives; opt-in restore through the provider's resume |
+| Measured status while UI closed | Claude's own `status: idle/busy` via `claude agents --json` | All documented hooks/notify events queued and replayed |
+| Terminal re-attach | `claude attach` draws Claude's TUI in a terminal | Raw PTY scrollback replayed into xterm.js |
+| Per-session hooks (`--settings`) | Owned by Claude's supervisor; to be re-verified per version | Passed by DevCorePilot at every launch/resume |
+
+Decision: the session host is the persistence mechanism for all providers. `claude agents --json` is kept for
+discovery of sessions started elsewhere; attaching to a Claude background session from DevCorePilot (running
+`claude attach <id>` in a PTY) is a possible later interop and would be labelled as such.

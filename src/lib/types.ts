@@ -27,6 +27,9 @@ export interface AppInfo {
   schemaVersion: number;
   gitVersion: string | null;
   runningSessions: number;
+  /** "detached-host": sessions survive Quit. "in-process": they stop with the app. */
+  sessionBackend: "detached-host" | "in-process";
+  backendNote: string | null;
 }
 
 export interface Project {
@@ -214,6 +217,9 @@ export interface MemoryEntry {
 export interface UsageSummary {
   totalSessions: number;
   runningSessions: number;
+  /** "detached-host": sessions survive Quit. "in-process": they stop with the app. */
+  sessionBackend: "detached-host" | "in-process";
+  backendNote: string | null;
   totalDurationSecs: number;
   byProvider: { provider: ProviderId; sessions: number; durationSecs: number; failed: number }[];
   byDay: { day: string; provider: ProviderId; sessions: number; durationSecs: number }[];

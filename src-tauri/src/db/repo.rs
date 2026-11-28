@@ -470,6 +470,15 @@ pub fn provider_config_set(c: &Connection, cfg: &ProviderConfig) -> AppResult<()
     Ok(())
 }
 
+/// Record the PID of a just-started process, unless it already ended meanwhile.
+pub fn session_set_pid(c: &Connection, id: &str, pid: Option<u32>) -> AppResult<()> {
+    c.execute(
+        "UPDATE sessions SET pid = ?2 WHERE id = ?1 AND ended_at IS NULL",
+        params![id, pid.map(i64::from)],
+    )?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

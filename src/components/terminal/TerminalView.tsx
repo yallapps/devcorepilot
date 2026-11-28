@@ -58,6 +58,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
   const settings = useApp((s) => s.settings);
   const theme = useApp((s) => s.theme);
   const toast = useApp((s) => s.toast);
+  const backendEpoch = useApp((s) => s.backendEpoch);
   const fontSize = Number(settings["terminal.fontSize"] ?? 13);
   const scrollback = Number(settings["terminal.scrollback"] ?? 10000);
 
@@ -148,10 +149,31 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     fitRef.current?.fit();
   }, [theme, fontSize]);
 
+  // Ended session opened in a fresh view: replay the output saved on disk (read-only).
+  const hadLive = useRef(false);
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term || live || hadLive.current) return;
+    let cancelled = false;
+    api
+      .sessionSavedScrollback(sessionId)
+      .then((buf) => {
+        if (cancelled || hadLive.current || buf.byteLength === 0) return;
+        term.reset();
+        term.write(new Uint8Array(buf));
+        term.write("\r\n\x1b[0m\x1b[2m[DevCorePilot] Session ended: saved output (read-only).\x1b[0m\r\n");
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionId, live]);
+
   // Bind to the PTY while the session is live.
   useEffect(() => {
     const term = termRef.current;
     if (!term || !live) return;
+    hadLive.current = true;
     let sub: number | null = null;
     let disposed = false;
     term.reset();
@@ -177,7 +199,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
       onResize.dispose();
       if (sub != null) void api.terminalDetach(sessionId, sub).catch(() => {});
     };
-  }, [sessionId, live, toast]);
+  }, [sessionId, live, toast, backendEpoch]);
 
   // Fit on container resize.
   useEffect(() => {
