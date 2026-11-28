@@ -1,0 +1,121 @@
+// The only module that talks to the Rust backend.
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type {
+  AppInfo,
+  Commit,
+  CreateSessionRequest,
+  GitOverview,
+  MemoryEntry,
+  MemoryKind,
+  Project,
+  PromptTemplate,
+  ProviderConfig,
+  ProviderDetection,
+  ProviderEntry,
+  QueueItem,
+  Session,
+  SessionEvent,
+  SessionFilter,
+  UsageSummary,
+} from "./types";
+
+export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export function errorMessage(e: unknown): string {
+  if (e && typeof e === "object" && "message" in e) return String((e as { message: unknown }).message);
+  return String(e);
+}
+
+const call = <T>(cmd: string, args?: Record<string, unknown>) => invoke<T>(cmd, args);
+
+export const api = {
+  // app
+  appInfo: () => call<AppInfo>("app_info"),
+  appQuit: () => call<void>("app_quit"),
+  appHide: () => call<void>("app_hide"),
+  dbBackup: (targetDir: string) => call<string>("db_backup", { targetDir }),
+  settingsGet: () => call<Record<string, unknown>>("settings_get"),
+  settingSet: (key: string, value: unknown) => call<void>("setting_set", { key, value }),
+
+  // providers
+  providersList: () => call<ProviderEntry[]>("providers_list"),
+  providersDetect: () => call<ProviderDetection[]>("providers_detect"),
+  providerConfigSet: (config: ProviderConfig) => call<ProviderConfig>("provider_config_set", { config }),
+
+  // projects
+  projectsList: () => call<Project[]>("projects_list"),
+  projectAdd: (path: string, name?: string) => call<Project>("project_add", { path, name }),
+  projectUpdate: (id: string, patch: { name?: string; instructions?: string }) =>
+    call<Project>("project_update", { id, ...patch }),
+  projectRemove: (id: string) => call<void>("project_remove", { id }),
+
+  // sessions
+  sessionsList: (filter?: SessionFilter) => call<Session[]>("sessions_list", { filter }),
+  sessionGet: (id: string) => call<Session>("session_get", { id }),
+  sessionCreate: (request: CreateSessionRequest) => call<Session>("session_create", { request }),
+  sessionResume: (id: string, cols?: number, rows?: number) => call<Session>("session_resume", { id, cols, rows }),
+  sessionStop: (id: string) => call<void>("session_stop", { id }),
+  sessionsStopAll: () => call<number>("sessions_stop_all"),
+  sessionKillOrphan: (id: string) => call<void>("session_kill_orphan", { id }),
+  sessionRename: (id: string, name: string) => call<void>("session_rename", { id, name }),
+  sessionArchive: (id: string, archived: boolean) => call<void>("session_archive", { id, archived }),
+  sessionDelete: (id: string) => call<void>("session_delete", { id }),
+  sessionEvents: (id?: string, limit?: number) => call<SessionEvent[]>("session_events", { id, limit }),
+  sessionSubmitPrompt: (id: string, text: string) => call<void>("session_submit_prompt", { id, text }),
+
+  // terminal
+  terminalAttach: (id: string, onData: (bytes: Uint8Array) => void) => {
+    const channel = new Channel<ArrayBuffer | number[]>();
+    channel.onmessage = (msg) => onData(msg instanceof ArrayBuffer ? new Uint8Array(msg) : new Uint8Array(msg));
+    return call<number>("terminal_attach", { id, channel });
+  },
+  terminalDetach: (id: string, subscription: number) => call<void>("terminal_detach", { id, subscription }),
+  terminalWrite: (id: string, data: string) => call<void>("terminal_write", { id, data }),
+  terminalResize: (id: string, cols: number, rows: number) => call<void>("terminal_resize", { id, cols, rows }),
+
+  // git
+  gitOverview: (projectId: string, worktree?: string) => call<GitOverview>("git_overview", { projectId, worktree }),
+  gitDiff: (projectId: string, file: string | undefined, staged: boolean, worktree?: string) =>
+    call<string>("git_diff", { projectId, worktree, file, staged }),
+  gitLog: (projectId: string, limit = 50, worktree?: string) => call<Commit[]>("git_log", { projectId, worktree, limit }),
+  gitCheckout: (projectId: string, branch: string, worktree?: string) =>
+    call<void>("git_checkout", { projectId, worktree, branch }),
+  gitWorktreeAdd: (projectId: string, branch: string, createBranch: boolean, base?: string) =>
+    call<string>("git_worktree_add", { projectId, branch, createBranch, base }),
+  gitWorktreeRemove: (projectId: string, path: string) => call<void>("git_worktree_remove", { projectId, path }),
+
+  // prompt library
+  promptsList: () => call<PromptTemplate[]>("prompts_list"),
+  promptSave: (prompt: Partial<PromptTemplate> & { title: string; body: string }) =>
+    call<PromptTemplate>("prompt_save", { prompt }),
+  promptDelete: (id: string) => call<void>("prompt_delete", { id }),
+
+  // prompt queue
+  queueList: (sessionId: string) => call<QueueItem[]>("queue_list", { sessionId }),
+  queueAdd: (sessionId: string, body: string) => call<QueueItem>("queue_add", { sessionId, body }),
+  queueUpdate: (id: string, body: string) => call<void>("queue_update", { id, body }),
+  queueRemove: (id: string) => call<void>("queue_remove", { id }),
+  queueReorder: (sessionId: string, orderedIds: string[]) => call<void>("queue_reorder", { sessionId, orderedIds }),
+  queueSendNext: (sessionId: string) => call<QueueItem | null>("queue_send_next", { sessionId }),
+
+  // project memory
+  memoryList: (projectId: string) => call<MemoryEntry[]>("memory_list", { projectId }),
+  memorySave: (entry: { id?: string; projectId: string; kind: MemoryKind; title: string; body: string }) =>
+    call<MemoryEntry>("memory_save", { entry }),
+  memoryDelete: (id: string) => call<void>("memory_delete", { id }),
+  memoryExport: (projectId: string) => call<string>("memory_export", { projectId }),
+  memoryExportFile: (projectId: string, path: string) => call<void>("memory_export_file", { projectId, path }),
+
+  // handoff & analytics
+  handoffDraft: (sessionId: string) => call<string>("handoff_draft", { sessionId }),
+  usageSummary: (days: number) => call<UsageSummary>("usage_summary", { days }),
+};
+
+export function onSessionUpdated(cb: (s: Omit<Session, "live">) => void): Promise<UnlistenFn> {
+  return listen<Omit<Session, "live">>("session-updated", (e) => cb(e.payload));
+}
+
+export function onQuitRequested(cb: () => void): Promise<UnlistenFn> {
+  return listen("quit-requested", () => cb());
+}

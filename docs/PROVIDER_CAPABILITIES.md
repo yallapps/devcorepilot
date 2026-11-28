@@ -1,0 +1,92 @@
+# Provider Capabilities
+
+Investigated on 2026-11-28 against the CLIs installed on the reference machine
+(Windows 11) and the official documentation. Every DevCorePilot feature that
+depends on a provider must be traceable to a row in this document.
+
+| Legend | Meaning |
+|---|---|
+| **Documented** | Described in official docs; DevCorePilot relies on it. |
+| **Observed** | Seen in the installed CLI (`--help`, files) but not documented; used only as best-effort with graceful fallback. |
+| **Unsupported** | Not available; DevCorePilot shows an honest limitation. |
+
+## Versions inspected
+
+| Provider | Binary | Version | Install docs |
+|---|---|---|---|
+| Claude Code | `claude` | 2.1.332 | https://code.claude.com/docs/en/setup |
+| OpenAI Codex CLI | `codex` | 0.159.0 | https://learn.chatgpt.com/docs/cli |
+
+## Claude Code
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Interactive session in a PTY | `claude` with cwd = project | Documented |
+| Pre-assign session id | `--session-id <uuid>` (must be a valid UUID) | Documented |
+| Display name | `-n, --name <name>` | Documented (CLI help) |
+| Resume a stopped session | `--resume <session-id>` (`-r`) | Documented |
+| Continue last session in cwd | `--continue` (`-c`) | Documented |
+| Fork on resume | `--fork-session` | Documented |
+| Per-invocation hooks | `--settings '<json>'` containing a `hooks` key; hooks merge with user hooks | Documented (merge precedence partially confirmed) |
+| Status: working | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` hooks | Documented |
+| Status: waiting for permission | `PermissionRequest` hook; `Notification` with `notification_type=permission_prompt` | Documented |
+| Status: idle waiting for input | `Notification` with `notification_type=idle_prompt`; `Stop` (turn finished) | Documented |
+| Status: ended | `SessionEnd` (reason) + process exit | Documented |
+| Hook payload | stdin JSON: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, event fields (`message`, `notification_type`, `last_assistant_message`…) | Documented |
+| Transcript location | `~/.claude/projects/<cwd-encoded>/<session-id>.jsonl` (overridable by `CLAUDE_CONFIG_DIR`) | Documented — **line format declared internal/unstable: never parsed as a contract** |
+| Token usage / cost | Statusline JSON (`cost.total_cost_usd` = client-side estimate, `context_window.*` tokens) | Documented — interactive only via statusline command |
+| Background sessions | `--bg`, `claude attach`, `claude agents` | Documented (CLI help) — candidate for a future supervisor mode |
+| Worktree per session | `-w, --worktree [name]` | Documented (CLI help) |
+
+**Caveats**
+- In interactive mode, hooks are held until the **workspace trust dialog** is accepted for the folder. Until then DevCorePilot receives no hook event and displays the status as *estimated*.
+- `--settings` is **not** restored on resume; DevCorePilot re-passes its hook settings on every resume.
+- Two processes resuming the same session write to the same transcript. DevCorePilot prevents launching a resume for a session it already owns as running (duplicate-ownership guard).
+
+## OpenAI Codex CLI
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Interactive session in a PTY | `codex` with cwd = project (`-C` also available) | Documented |
+| Resume | `codex resume <SESSION_ID>` / `--last` | Documented |
+| Fork | `codex fork` | Documented (CLI help) |
+| Pre-assign session id | — | **Unsupported** |
+| Learn session id of a launched session | `notify` payload `thread-id` (after first turn); hook payload `session_id` | Documented |
+| Learn session id before first turn | Rollout file `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, first line `session_meta` with `id`, `cwd`, `cli_version` | **Observed** — best effort, matched on cwd + creation time |
+| Turn complete | `-c 'notify=["<exe>", …]'` → `agent-turn-complete` with `thread-id`, `turn-id`, `cwd`, `last-assistant-message` | Documented |
+| Waiting for approval | `PermissionRequest` hook | Documented, but hooks require trust (see below) |
+| Lifecycle hooks | `hooks.json` / `[hooks]`; events `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SessionEnd`, … | Documented — **non-managed hooks must be trusted by hash via `/hooks`; per-invocation injection unconfirmed** |
+| Token usage | `PostModelRequest` hook `token_usage` | Documented (schema not fully confirmed) |
+
+**Consequences for DevCorePilot (v0.1)**
+- Codex status is **estimated**: process alive + PTY activity → *Working*; `agent-turn-complete` notify → *Ready* (measured); process exit → *Stopped/Failed* (measured). Approval prompts cannot be detected without trusted hooks, so the prompt queue never auto-sends to a Codex session unless its last measured event is a turn completion.
+- Installing DevCorePilot hooks into `~/.codex/hooks.json` is an **opt-in** setting (planned, Phase 3+), never silent.
+
+## Findings from live tests (2026-11-28, Windows 11)
+
+Verified with `src-tauri/examples/live_smoke.rs` and by driving the real app UI.
+
+| # | Finding | Handling in DevCorePilot |
+|---|---|---|
+| F1 | Claude Code: `--session-id` + `--settings <file>` hooks work in interactive mode in a trusted folder. Observed sequence: `SessionStart` → `UserPromptSubmit` → `Stop` (with `last_assistant_message`). | Measured statuses; notification on `Stop`. |
+| F2 | `claude --resume <id>` relaunches the conversation and fires `SessionStart` again. | Resume sets *Ready (measured)*. |
+| F3 | When DevCorePilot is started from inside a Claude Code session, the inherited `CLAUDE_CODE_CHILD_SESSION` marker makes child sessions **disable transcript saving** (resume then impossible). | Parent-session runtime markers are removed from agent environments (`PARENT_SESSION_MARKERS`); user configuration variables are kept. |
+| F4 | Windows ConPTY sends a cursor-position request (`ESC[6n`) at start-up and blocks until answered. | Answered by the backend when no terminal view is attached; terminal queries are never replayed from scrollback (prevents duplicate answers being typed into the agent). |
+| F5 | `codex.cmd` (npm shim) cannot be spawned safely through `cmd.exe` with arbitrary arguments. | The shim is resolved to `node <codex.js>` and executed directly. |
+| F6 | Codex `notify` also sends `agent-turn-complete` for **ephemeral auxiliary threads** (automatic thread-title generation) that have no rollout file and a different `thread-id`. | Such signals are ignored (`belongs_to_session`): accepted only if the thread id matches the session's id or has a rollout in the same cwd. |
+| F7 | A Codex turn that fails with an API error (e.g. model not available for the account) sends **no** `notify`. | Status stays *Working (estimated)*; documented limitation. |
+| F8 | Codex shows its own folder-trust and update prompts in the TUI. | Left to the user; never auto-answered. |
+
+## Status model
+
+| DevCorePilot state | Claude Code source | Codex source |
+|---|---|---|
+| Starting | process spawned, no event yet | process spawned |
+| Working | `UserPromptSubmit`/`PreToolUse`/`PostToolUse` (measured) | PTY output after user input (estimated) |
+| WaitingForInput | `PermissionRequest`, `Notification(permission_prompt / elicitation_dialog)` (measured) | — (not detectable without trusted hooks) |
+| Ready | `Stop`, `Notification(idle_prompt)`, `SessionStart` (measured) | `agent-turn-complete` (measured) |
+| Stopped | process exit code 0 / `SessionEnd` | process exit code 0 |
+| Failed | non-zero exit, spawn error, `StopFailure` | non-zero exit, spawn error |
+| Unknown | after app restart until reconciled | idem |
+
+Each status carries a `confidence` field: `measured` or `estimated`. The UI always shows which.

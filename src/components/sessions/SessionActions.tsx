@@ -1,0 +1,225 @@
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowRightLeft,
+  MoreHorizontal,
+  Pencil,
+  Play,
+  RotateCcw,
+  Skull,
+  Square,
+  SquareTerminal,
+  Trash2,
+} from "lucide-react";
+import { useState } from "react";
+import { api, errorMessage } from "../../lib/api";
+import type { Session } from "../../lib/types";
+import { sessionLifecycle } from "../../lib/utils";
+import { useApp } from "../../stores/app";
+import { HandoffDialog } from "./HandoffDialog";
+import { Button, ConfirmDialog, Dialog, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
+
+export function useSessionCommands() {
+  const { upsertSession, dropSession, openInWorkspace, toast } = useApp();
+  return {
+    open: (s: Session) => openInWorkspace(s.id),
+    resume: async (s: Session) => {
+      try {
+        const r = await api.sessionResume(s.id);
+        upsertSession(r);
+        openInWorkspace(r.id);
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot resume session", body: errorMessage(e) });
+      }
+    },
+    stop: async (s: Session) => {
+      try {
+        await api.sessionStop(s.id);
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot stop session", body: errorMessage(e) });
+      }
+    },
+    killOrphan: async (s: Session) => {
+      try {
+        await api.sessionKillOrphan(s.id);
+        upsertSession(await api.sessionGet(s.id));
+        toast({ kind: "success", title: "Orphaned process terminated" });
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot terminate process", body: errorMessage(e) });
+      }
+    },
+    rename: async (s: Session, name: string) => {
+      try {
+        await api.sessionRename(s.id, name);
+        upsertSession({ id: s.id, name: name.trim() });
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot rename session", body: errorMessage(e) });
+      }
+    },
+    archive: async (s: Session, archived: boolean) => {
+      try {
+        await api.sessionArchive(s.id, archived);
+        upsertSession({ id: s.id, archived });
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot update session", body: errorMessage(e) });
+      }
+    },
+    remove: async (s: Session) => {
+      try {
+        await api.sessionDelete(s.id);
+        dropSession(s.id);
+      } catch (e) {
+        toast({ kind: "error", title: "Cannot delete session", body: errorMessage(e) });
+      }
+    },
+  };
+}
+
+/** Primary action for a session given its lifecycle. */
+export function SessionPrimaryAction({ session, size = "sm" }: { session: Session; size?: "sm" | "md" }) {
+  const cmd = useSessionCommands();
+  const lc = sessionLifecycle(session);
+  const [busy, setBusy] = useState(false);
+  const run = (f: () => Promise<void> | void) => async () => {
+    setBusy(true);
+    try {
+      await f();
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (lc === "live")
+    return (
+      <Button size={size} onClick={() => cmd.open(session)}>
+        <SquareTerminal /> Open
+      </Button>
+    );
+  if (lc === "resumable")
+    return (
+      <Button size={size} loading={busy} onClick={run(() => cmd.resume(session))}>
+        <RotateCcw /> Resume
+      </Button>
+    );
+  if (lc === "orphaned")
+    return (
+      <Button size={size} variant="outline" loading={busy} onClick={run(() => cmd.killOrphan(session))}>
+        <Skull /> Terminate
+      </Button>
+    );
+  return null;
+}
+
+export function SessionMenu({ session }: { session: Session }) {
+  const cmd = useSessionCommands();
+  const lc = sessionLifecycle(session);
+  const [confirm, setConfirm] = useState<null | "stop" | "delete">(null);
+  const [renaming, setRenaming] = useState(false);
+  const [handoff, setHandoff] = useState(false);
+  const [name, setName] = useState(session.name);
+
+  return (
+    <>
+      <Menu>
+        <MenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label="Session actions">
+            <MoreHorizontal />
+          </Button>
+        </MenuTrigger>
+        <MenuContent>
+          {lc === "live" && (
+            <MenuItem onSelect={() => cmd.open(session)}>
+              <SquareTerminal /> Open terminal
+            </MenuItem>
+          )}
+          {lc === "resumable" && (
+            <MenuItem onSelect={() => void cmd.resume(session)}>
+              <Play /> Resume
+            </MenuItem>
+          )}
+          <MenuItem
+            onSelect={() => {
+              setName(session.name);
+              setRenaming(true);
+            }}
+          >
+            <Pencil /> Rename
+          </MenuItem>
+          <MenuItem onSelect={() => setHandoff(true)}>
+            <ArrowRightLeft /> Hand off to {session.provider === "codex" ? "Claude Code" : "Codex"}…
+          </MenuItem>
+          {lc === "orphaned" && (
+            <MenuItem onSelect={() => void cmd.killOrphan(session)}>
+              <Skull /> Terminate orphaned process
+            </MenuItem>
+          )}
+          <MenuSeparator />
+          {lc === "live" ? (
+            <MenuItem danger onSelect={() => setConfirm("stop")}>
+              <Square /> Stop session
+            </MenuItem>
+          ) : (
+            <>
+              <MenuItem onSelect={() => void cmd.archive(session, !session.archived)}>
+                {session.archived ? <ArchiveRestore /> : <Archive />} {session.archived ? "Unarchive" : "Archive"}
+              </MenuItem>
+              <MenuItem danger onSelect={() => setConfirm("delete")}>
+                <Trash2 /> Delete record…
+              </MenuItem>
+            </>
+          )}
+        </MenuContent>
+      </Menu>
+
+      <ConfirmDialog
+        open={confirm === "stop"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Stop this session?"
+        danger
+        confirmLabel="Stop session"
+        body={
+          <>
+            The agent process and its child processes will be terminated. Any work in progress in this turn is
+            interrupted. The conversation stays resumable through the provider's resume command
+            {session.providerSessionId ? "" : " once its session id is known"}.
+          </>
+        }
+        onConfirm={() => cmd.stop(session)}
+      />
+      <ConfirmDialog
+        open={confirm === "delete"}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="Delete session record?"
+        danger
+        confirmLabel="Delete"
+        body="This removes the session and its event history from DevCorePilot only. The provider's own conversation transcript and your files are not touched."
+        onConfirm={() => cmd.remove(session)}
+      />
+      <Dialog
+        open={renaming}
+        onOpenChange={setRenaming}
+        title="Rename session"
+        width="max-w-sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setRenaming(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              disabled={!name.trim()}
+              onClick={async () => {
+                await cmd.rename(session, name);
+                setRenaming(false);
+              }}
+            >
+              Save
+            </Button>
+          </>
+        }
+      >
+        <Input autoFocus value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+      </Dialog>
+      {handoff && <HandoffDialog session={session} onClose={() => setHandoff(false)} />}
+    </>
+  );
+}

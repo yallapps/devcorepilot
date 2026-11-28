@@ -1,0 +1,221 @@
+// Mirrors of the Rust DTOs (src-tauri/src). Keep in sync.
+
+export type ProviderId = "claude-code" | "codex";
+
+export type SessionStatus =
+  | "starting"
+  | "working"
+  | "waiting_for_input"
+  | "ready"
+  | "stopped"
+  | "failed"
+  | "unknown";
+
+export type Confidence = "measured" | "estimated";
+
+export interface AppError {
+  kind: string;
+  message: string;
+}
+
+export interface AppInfo {
+  version: string;
+  platform: string;
+  arch: string;
+  dataDir: string;
+  dbPath: string | null;
+  schemaVersion: number;
+  gitVersion: string | null;
+  runningSessions: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  path: string;
+  instructions: string;
+  color: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastOpenedAt: string | null;
+}
+
+export interface Session {
+  id: string;
+  projectId: string | null;
+  provider: ProviderId;
+  name: string;
+  cwd: string;
+  providerSessionId: string | null;
+  status: SessionStatus;
+  statusConfidence: Confidence;
+  pid: number | null;
+  exitCode: number | null;
+  lastMessage: string | null;
+  worktreePath: string | null;
+  archived: boolean;
+  createdAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  lastActivityAt: string | null;
+  /** Owned by this app instance with a live PTY. */
+  live: boolean;
+}
+
+export interface SessionEvent {
+  id: number;
+  sessionId: string;
+  kind: string;
+  detail: string | null;
+  createdAt: string;
+}
+
+export interface SessionFilter {
+  projectId?: string;
+  provider?: ProviderId;
+  statuses?: SessionStatus[];
+  query?: string;
+  includeArchived?: boolean;
+  limit?: number;
+}
+
+export interface CreateSessionRequest {
+  provider: ProviderId;
+  projectId?: string;
+  cwd?: string;
+  name?: string;
+  worktreePath?: string;
+  initialPrompt?: string;
+  cols?: number;
+  rows?: number;
+}
+
+export interface AgentCapabilities {
+  preassignedSessionId: boolean;
+  resume: boolean;
+  forkOnResume: boolean;
+  preciseStatus: boolean;
+  turnCompleteEvent: boolean;
+  permissionRequestEvent: boolean;
+}
+
+export interface ProviderInfo {
+  id: ProviderId;
+  displayName: string;
+  executableName: string;
+  docsUrl: string;
+  installInstructions: { platform: string; command: string }[];
+  capabilities: AgentCapabilities;
+}
+
+export interface ProviderConfig {
+  provider: ProviderId;
+  customPath: string | null;
+  extraArgs: string[];
+  enabled: boolean;
+}
+
+export interface ProviderEntry {
+  info: ProviderInfo;
+  config: ProviderConfig;
+}
+
+export interface ProviderDetection {
+  provider: ProviderId;
+  installed: boolean;
+  path: string | null;
+  source: "custom" | "path" | "known-location" | null;
+  version: string | null;
+  error: string | null;
+  authConfigured: boolean | null;
+}
+
+export interface FileChange {
+  path: string;
+  origPath: string | null;
+  staged: string;
+  unstaged: string;
+  kind: "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "typechange";
+}
+
+export interface GitStatus {
+  branch: string | null;
+  head: string | null;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  files: FileChange[];
+  clean: boolean;
+}
+
+export interface Branch {
+  name: string;
+  current: boolean;
+}
+
+export interface Worktree {
+  path: string;
+  head: string | null;
+  branch: string | null;
+  isMain: boolean;
+  locked: boolean;
+  prunable: boolean;
+}
+
+export interface GitOverview {
+  isRepo: boolean;
+  status: GitStatus | null;
+  branches: Branch[];
+  worktrees: Worktree[];
+}
+
+export interface Commit {
+  hash: string;
+  short: string;
+  author: string;
+  date: string;
+  subject: string;
+}
+
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  favorite: boolean;
+  projectId: string | null;
+  tags: string[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QueueItem {
+  id: string;
+  sessionId: string;
+  body: string;
+  position: number;
+  status: "pending" | "sent" | "cancelled";
+  createdAt: string;
+  sentAt: string | null;
+}
+
+export type MemoryKind = "architecture" | "convention" | "decision" | "dependency" | "issue" | "instruction";
+
+export interface MemoryEntry {
+  id: string;
+  projectId: string;
+  kind: MemoryKind;
+  title: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UsageSummary {
+  totalSessions: number;
+  runningSessions: number;
+  totalDurationSecs: number;
+  byProvider: { provider: ProviderId; sessions: number; durationSecs: number; failed: number }[];
+  byDay: { day: string; provider: ProviderId; sessions: number; durationSecs: number }[];
+  byProject: { projectId: string | null; projectName: string | null; sessions: number; durationSecs: number }[];
+}

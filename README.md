@@ -1,0 +1,95 @@
+# DevCorePilot
+
+**The Ultimate AI Coding Workspace** — by YallApps.
+
+> One workspace. Every coding agent. Total control.
+
+DevCorePilot is a local-first desktop app (Windows, macOS, Linux) that runs **real** Claude Code and
+OpenAI Codex CLI sessions in integrated terminals, tracks their status through the providers'
+documented events, and keeps your sessions, projects, Git worktrees, prompts and project memory
+organized — with no account and no cloud backend.
+
+## Features (v0.1)
+
+| Area | What you get |
+|---|---|
+| Agents | Auto-detection of Claude Code and Codex (path, version, credentials presence), custom executable paths, extra launch arguments (permission-bypass flags are refused) |
+| Sessions | Real CLI processes in PTYs (ConPTY / openpty), several at once, names, projects, search & filters, archive, history |
+| Status | Working / Needs input / Ready / Stopped / Failed — **measured** from documented hooks (Claude Code) and `notify` (Codex), otherwise explicitly marked *estimated* |
+| Persistence | SQLite with versioned migrations and automatic pre-migration backup; crash reconciliation (orphaned vs resumable vs historical sessions) |
+| Resume | `claude --resume <id>` (id pre-assigned with `--session-id`), `codex resume <id>` (id captured from the session) |
+| Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
+| Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
+| Git | Branch, status, diff viewer, commit log, safe branch switching, worktree create/remove, same-folder conflict warning |
+| Prompt queue | Queue, reorder, edit; auto-send **only** when the agent reports a measured Ready state |
+| Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
+| Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
+| Project memory | Architecture, conventions, decisions, dependencies, issues, instructions — edit, export, delete |
+| Analytics | Sessions and agent run time per day / provider / project — measured only, no invented tokens or costs |
+| Desktop | Tray, Hide vs Quit vs Stop vs Stop all, native notifications, dark & light themes, shortcuts |
+
+## Requirements
+
+- Claude Code and/or Codex CLI installed and signed in with their own official login.
+- Git (for Git features).
+- Windows 10 1809+ / macOS 11+ / Ubuntu 22.04+ (WebKitGTK 4.1).
+
+## Development
+
+```bash
+npm install
+npm run tauri dev        # run the app
+npm test                 # frontend tests (Vitest + Testing Library)
+npm run typecheck
+cd src-tauri && cargo test   # backend tests: real PTYs, real git, hook server
+```
+
+Prerequisites: Node 20+, Rust stable, and the [Tauri prerequisites](https://tauri.app/start/prerequisites/)
+(Windows: MSVC C++ build tools + WebView2; Linux: `libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev`).
+
+### Live smoke test against the real CLIs
+
+Not part of CI (it uses your agent accounts). It drives the real `SessionManager`, hook server
+and hook relay, and never answers trust or permission prompts:
+
+```bash
+cd src-tauri && cargo build && cargo build --example live_smoke
+./target/debug/examples/live_smoke claude-code /path/to/trusted/project "Reply with exactly OK"
+DCP_SMOKE_RESUME=1 ./target/debug/examples/live_smoke claude-code /path/to/project "Reply with OK"
+DCP_SMOKE_EXTRA="-c model=<model>" ./target/debug/examples/live_smoke codex /path/to/trusted/project "Reply with OK"
+```
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md)
+- [Technical decisions](docs/TECHNICAL_DECISIONS.md)
+- [Provider capabilities](docs/PROVIDER_CAPABILITIES.md) — what each CLI officially supports, and what DevCorePilot relies on
+- [Roadmap & feature matrix](docs/ROADMAP.md)
+- [Release, signing & notarization](docs/RELEASE.md)
+
+## Known limitations
+
+- **Sessions do not survive Quit.** Closing the window hides DevCorePilot (sessions keep running);
+  Quit stops them. Conversations stay resumable through the provider, but a live terminal cannot be
+  re-attached after the app process exits (TD-007).
+- **Codex status is partly estimated.** Codex only reports turn completion through a documented
+  channel; "working" and "needs approval" are not reported without user-trusted Codex hooks. A turn
+  that ends with an API error sends no notification, so the status stays *Working (estimated)*.
+- **Codex session id** is captured from the session file (observed format) or the first turn
+  notification; until then a Codex session cannot be resumed from DevCorePilot.
+- **Claude hooks require workspace trust.** In a folder Claude Code has not trusted yet, the trust
+  dialog appears in the terminal; statuses are estimated until you accept it.
+- Plain shell terminals (PowerShell, cmd, WSL, bash, zsh) are not yet a session type; agent sessions
+  run the agent CLI directly.
+- Token usage and costs are not displayed (no documented source for interactive sessions is used yet).
+- UI language: English.
+- Verified end-to-end on Windows 11. macOS and Linux are compiled and unit-tested by CI but
+  have not yet been validated manually.
+
+## Privacy
+
+No telemetry, no account, no upload. Data lives in the OS app-data folder
+(`com.yallapps.devcorepilot`). DevCorePilot never reads provider credentials — it only checks
+whether they exist.
+
+© 2026 YallApps. All rights reserved.

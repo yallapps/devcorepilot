@@ -1,0 +1,253 @@
+//! Executable discovery and version probing. Never uses a shell.
+
+use super::*;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+/// Locate the executable: custom path → PATH → well-known install locations.
+pub fn resolve_executable(
+    name: &str,
+    custom: Option<&str>,
+) -> Result<(PathBuf, &'static str), String> {
+    if let Some(c) = custom.map(str::trim).filter(|c| !c.is_empty()) {
+        let p = PathBuf::from(c);
+        return if p.is_file() {
+            Ok((p, "custom"))
+        } else {
+            Err(format!("configured path does not exist: {c}"))
+        };
+    }
+    if let Some(p) = which_preferred(name) {
+        return Ok((p, "path"));
+    }
+    for p in known_locations(name) {
+        if p.is_file() {
+            return Ok((p, "known-location"));
+        }
+    }
+    Err(format!(
+        "`{name}` was not found on PATH or in standard install locations"
+    ))
+}
+
+fn which_preferred(name: &str) -> Option<PathBuf> {
+    let all: Vec<PathBuf> = which::which_all(name).ok()?.collect();
+    if cfg!(windows) {
+        // Prefer native executables, then npm cmd shims. Skip extension-less POSIX shims and .ps1.
+        let rank = |p: &PathBuf| match p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("exe") => 0,
+            Some("cmd") | Some("bat") => 1,
+            _ => 9,
+        };
+        all.into_iter().filter(|p| rank(p) < 9).min_by_key(rank)
+    } else {
+        all.into_iter().next()
+    }
+}
+
+fn known_locations(name: &str) -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    let exe = if cfg!(windows) {
+        format!("{name}.exe")
+    } else {
+        name.to_string()
+    };
+    if let Some(h) = home_dir() {
+        v.push(h.join(".local").join("bin").join(&exe));
+        if name == "claude" {
+            v.push(h.join(".claude").join("local").join(&exe));
+        }
+        if !cfg!(windows) {
+            v.push(h.join(".npm-global").join("bin").join(name));
+        }
+    }
+    if cfg!(windows) {
+        if let Some(appdata) = std::env::var_os("APPDATA") {
+            v.push(
+                PathBuf::from(appdata)
+                    .join("npm")
+                    .join(format!("{name}.cmd")),
+            );
+        }
+    } else {
+        v.push(PathBuf::from("/opt/homebrew/bin").join(name));
+        v.push(PathBuf::from("/usr/local/bin").join(name));
+        v.push(PathBuf::from("/usr/bin").join(name));
+    }
+    v
+}
+
+/// On Windows, npm installs `.cmd` shims. Spawning them requires `cmd.exe`, whose argument
+/// quoting is unsafe for arbitrary arguments. We resolve the shim to `node <script>` instead.
+/// Returns (program, prefix args).
+pub fn spawn_target(exe: &Path) -> (PathBuf, Vec<String>) {
+    let is_shim = exe
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !is_shim {
+        return (exe.to_path_buf(), vec![]);
+    }
+    if let Some((node, script)) = parse_npm_shim(exe) {
+        return (node, vec![script.to_string_lossy().into_owned()]);
+    }
+    let comspec = std::env::var_os("ComSpec")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("cmd.exe"));
+    (
+        comspec,
+        vec!["/d".into(), "/c".into(), exe.to_string_lossy().into_owned()],
+    )
+}
+
+pub fn parse_npm_shim(shim: &Path) -> Option<(PathBuf, PathBuf)> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let dir = shim.parent()?;
+    // The shim references several "%dp0%\…" paths (e.g. node.exe); pick the JS entry point.
+    let marker = "\"%dp0%\\";
+    let script = text.match_indices(marker).find_map(|(i, _)| {
+        let rest = &text[i + marker.len()..];
+        let rel = &rest[..rest.find('"')?];
+        let lower = rel.to_ascii_lowercase();
+        if !(lower.ends_with(".js") || lower.ends_with(".mjs") || lower.ends_with(".cjs")) {
+            return None;
+        }
+        let p = dir.join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR));
+        p.is_file().then_some(p)
+    })?;
+    let local_node = dir.join("node.exe");
+    let node = if local_node.is_file() {
+        local_node
+    } else {
+        which::which("node").ok()?
+    };
+    Some((node, script))
+}
+
+/// Run `<exe> --version` with a timeout.
+pub fn probe_version(exe: &Path) -> Result<String, String> {
+    let (program, mut args) = spawn_target(exe);
+    args.push("--version".into());
+    let mut cmd = Command::new(&program);
+    cmd.args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("failed to run {}: {e}", program.display()))?;
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if std::time::Instant::now() > deadline => {
+                let _ = child.kill();
+                return Err("`--version` timed out".into());
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if !out.status.success() || text.is_empty() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(if err.is_empty() {
+            format!("`--version` exited with {}", out.status)
+        } else {
+            err
+        });
+    }
+    Ok(extract_version(&text).unwrap_or(text))
+}
+
+/// "2.1.332 (Claude Code)" → "2.1.332"; "codex-cli 0.159.0" → "0.159.0".
+pub fn extract_version(s: &str) -> Option<String> {
+    s.split(|c: char| c.is_whitespace() || c == '(' || c == ')')
+        .find(|t| {
+            let t = t.trim_start_matches('v');
+            t.split('.').count() >= 2
+                && t.split('.')
+                    .all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+        })
+        .map(|t| t.trim_start_matches('v').to_string())
+}
+
+pub fn detect(provider: &dyn AgentProvider, custom: Option<&str>) -> ProviderDetection {
+    let info = provider.info();
+    let mut d = ProviderDetection {
+        provider: info.id.as_str().into(),
+        ..Default::default()
+    };
+    match resolve_executable(info.executable_name, custom) {
+        Ok((path, source)) => {
+            d.path = Some(path.to_string_lossy().into_owned());
+            d.source = Some(source.into());
+            match probe_version(&path) {
+                Ok(v) => {
+                    d.installed = true;
+                    d.version = Some(v);
+                }
+                Err(e) => d.error = Some(e),
+            }
+        }
+        Err(e) => d.error = Some(e),
+    }
+    d.auth_configured = provider.auth_configured();
+    d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn version_extraction() {
+        assert_eq!(
+            extract_version("2.1.332 (Claude Code)").as_deref(),
+            Some("2.1.332")
+        );
+        assert_eq!(
+            extract_version("codex-cli 0.159.0").as_deref(),
+            Some("0.159.0")
+        );
+        assert_eq!(extract_version("v1.2.3").as_deref(), Some("1.2.3"));
+        assert_eq!(extract_version("no version"), None);
+    }
+
+    #[test]
+    fn custom_path_must_exist() {
+        assert!(resolve_executable("claude", Some("/definitely/not/here")).is_err());
+    }
+
+    #[test]
+    fn npm_shim_resolution() {
+        let dir = tempfile::tempdir().unwrap();
+        let script_dir = dir.path().join("node_modules/@openai/codex/bin");
+        std::fs::create_dir_all(&script_dir).unwrap();
+        std::fs::write(script_dir.join("codex.js"), "").unwrap();
+        std::fs::write(dir.path().join("node.exe"), "").unwrap();
+        let shim = dir.path().join("codex.cmd");
+        // Real npm cmd-shim layout: node.exe is referenced before the script.
+        std::fs::write(
+            &shim,
+            "IF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\n\"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*",
+        )
+        .unwrap();
+        let (node, script) = parse_npm_shim(&shim).unwrap();
+        assert!(node.ends_with("node.exe"));
+        assert!(script.ends_with("codex.js"));
+    }
+}

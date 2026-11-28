@@ -1,0 +1,142 @@
+@import "tailwindcss";
+@import "@xterm/xterm/css/xterm.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* ── Design tokens ─────────────────────────────────────────────── */
+:root,
+[data-theme="dark"] {
+  --bg: #0a0c10;
+  --bg-subtle: #0e1116;
+  --panel: #12151c;
+  --panel-2: #171b23;
+  --hover: #1c212b;
+  --border: #222834;
+  --border-strong: #2e3544;
+  --fg: #e7eaf0;
+  --fg-muted: #9aa3b5;
+  --fg-subtle: #6b7385;
+  --accent: #7b6cff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(123 108 255 / 0.14);
+  --ring: rgb(123 108 255 / 0.55);
+  --success: #3ecf8e;
+  --warning: #f5b544;
+  --danger: #f26d6d;
+  --info: #5aa9ff;
+  --claude: #e08a5f;
+  --codex: #4fd1b5;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.35);
+  --term-bg: #0a0c10;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #f6f7f9;
+  --bg-subtle: #eef0f4;
+  --panel: #ffffff;
+  --panel-2: #f8f9fb;
+  --hover: #eef0f5;
+  --border: #e2e5ec;
+  --border-strong: #cfd4de;
+  --fg: #151821;
+  --fg-muted: #5a6273;
+  --fg-subtle: #858c9b;
+  --accent: #5b4cf0;
+  --accent-fg: #ffffff;
+  --accent-soft: rgb(91 76 240 / 0.1);
+  --ring: rgb(91 76 240 / 0.45);
+  --success: #12a66a;
+  --warning: #c98a10;
+  --danger: #d64545;
+  --info: #2f7fe0;
+  --claude: #c8693c;
+  --codex: #0f9e80;
+  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 6px 20px rgb(16 24 40 / 0.06);
+  --term-bg: #fbfbfc;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-subtle: var(--bg-subtle);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-hover: var(--hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --color-claude: var(--claude);
+  --color-codex: var(--codex);
+  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --shadow-panel: var(--shadow);
+}
+
+/* ── Base ──────────────────────────────────────────────────────── */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable],
+.selectable,
+pre,
+code {
+  user-select: text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+.xterm {
+  padding: 8px 0 0 10px;
+  height: 100%;
+}
+.xterm .xterm-viewport {
+  background-color: transparent !important;
+}
+
+@keyframes pulse-dot {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+.animate-pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
