@@ -3,6 +3,20 @@
 ## Unreleased — branch `feat/competitive-parity`
 
 ### Added
+- **AI memory between sessions (off by default, explicit consent).** When a session ends, your own CLI writes a
+  structured summary (decisions, corrections, tasks, discoveries, preferences) from a throw-away fork of the
+  conversation — no tools, nothing saved by the provider (Claude `-p --fork-session --no-session-persistence` with
+  haiku; Codex `exec fork --ephemeral`). New **Memory** page: accent-insensitive full-text search (FTS5), edit, pin,
+  delete, copy as Markdown, notes you write yourself, and catch-up of past sessions (paused above 80% of a usage
+  window). New Claude sessions are offered the project's memory (`--append-system-prompt`, previewed and untickable in
+  the New session dialog). Agents can search it through a local read-only MCP server (`devcorepilot mcp-memory`).
+  Session details show the session's memory with *Summarize now*.
+- **Usage & quotas (Claude Code, measured).** A status line relay captures the JSON Claude Code documents for status
+  lines and then shows the user's own status line unchanged (or a compact one). Permanent quota bar (5-hour and
+  7-day windows with reset times), consumption by session, day, project and model in Usage Analytics (cost always
+  labelled *client estimate at list price*; context shown as occupancy), and an optional ceiling that pauses queued
+  prompts until the window resets, with one notification per window. Codex: no documented usage feed without trusted
+  hooks — its sessions are reported as “without data”.
 - **Persistent sessions (detached session host).** Agent sessions run in `devcorepilot-host`, a background process
   started from the same executable. They survive closing the window **and quitting DevCorePilot**; the next start
   re-attaches them with their terminal output and measured status. Hooks and exits that happen while DevCorePilot is
@@ -22,10 +36,14 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-014 to TD-016 added.
+- TD-007 rewritten (session host); TD-014 to TD-018 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 45 Rust tests (real PTYs, real loopback host, reconnection, replay), 17 frontend tests, clippy and rustfmt clean.
+- 61 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP), 24 frontend tests, clippy and rustfmt clean.
+- Memory: live Claude Code summary (haiku, ~7 s), MCP server binary queried over stdio, memory quoted by a new session;
+  UI via CDP (consent dialog, automatic summary at session end through the host, Memory page, New session preview).
+- Usage: live Claude Code session through the status relay (cost, context, 5h/7d windows captured; compact status line
+  shown); UI checked via CDP (quota bar, consumption page, queue paused at a ceiling, refused send).
 - Windows 11, live: Claude Code 2.1.332 through the real host process; UI driven through WebView2 + CDP
   (create → quit keeping the session → relaunch → same PID re-attached → prompt sent → simulated reboot → restored
   with `--resume` → stop & quit → saved output replay). macOS and Linux: not yet validated.

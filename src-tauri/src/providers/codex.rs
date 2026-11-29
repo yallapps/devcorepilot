@@ -17,6 +17,9 @@ use std::time::SystemTime;
 
 pub struct CodexAdapter;
 
+/// MCP server name for the memory server (TOML bare key: no dash).
+pub const MCP_NAME: &str = "devcorepilot_memory";
+
 fn toml_string(s: &str) -> String {
     if !s.contains('\'') && !s.contains('\n') {
         format!("'{s}'")
@@ -76,6 +79,21 @@ impl AgentProvider for CodexAdapter {
         if let Some(h) = ctx.hook {
             args.push("-c".into());
             args.push(notify_override(&h.relay_executable));
+        }
+        if ctx.memory_mcp
+            && let Some(exe) = memory_mcp_executable(ctx)
+        {
+            // Documented `mcp_servers.<name>.command/args` config, for this invocation only.
+            args.push("-c".into());
+            args.push(format!(
+                "mcp_servers.{MCP_NAME}.command={}",
+                toml_string(&exe.to_string_lossy())
+            ));
+            args.push("-c".into());
+            args.push(format!(
+                "mcp_servers.{MCP_NAME}.args=['mcp-memory', '--data-dir', {}]",
+                toml_string(&ctx.data_dir.to_string_lossy())
+            ));
         }
         args.extend(ctx.extra_args.iter().cloned());
         if let (LaunchMode::New, Some(p)) = (
@@ -295,6 +313,39 @@ mod tests {
     }
 
     #[test]
+    fn memory_mcp_server_is_passed_as_documented_config() {
+        let dir = tempfile::tempdir().unwrap();
+        let hook = HookEndpoint {
+            relay_executable: PathBuf::from("C:\\Apps\\dcp.exe"),
+            port: 1,
+            token: "t".into(),
+        };
+        let c = LaunchContext {
+            session_id: "s",
+            executable: PathBuf::from("codex"),
+            cwd: PathBuf::from("."),
+            name: "n",
+            mode: LaunchMode::New,
+            hook: Some(&hook),
+            data_dir: dir.path().to_path_buf(),
+            extra_args: &[],
+            initial_prompt: None,
+            capture_usage: false,
+            memory_context: None,
+            memory_mcp: true,
+        };
+        let spec = CodexAdapter.build_launch(&c).unwrap();
+        assert!(
+            spec.args
+                .iter()
+                .any(|a| a == "mcp_servers.devcorepilot_memory.command='C:\\Apps\\dcp.exe'")
+        );
+        assert!(spec.args.iter().any(|a| {
+            a.starts_with("mcp_servers.devcorepilot_memory.args=['mcp-memory', '--data-dir', '")
+        }));
+    }
+
+    #[test]
     fn resume_and_new_args() {
         let dir = tempfile::tempdir().unwrap();
         let hook = HookEndpoint {
@@ -312,6 +363,9 @@ mod tests {
             data_dir: dir.path().to_path_buf(),
             extra_args: &[],
             initial_prompt: None,
+            capture_usage: false,
+            memory_context: None,
+            memory_mcp: false,
         };
         let spec = CodexAdapter.build_launch(&mk(LaunchMode::New)).unwrap();
         assert_eq!(spec.args, vec!["-c", "notify=['/x/dcp', 'hook-relay']"]);

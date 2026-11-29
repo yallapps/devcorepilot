@@ -5,8 +5,9 @@ import { RightPanel } from "./components/layout/RightPanel";
 import { Sidebar } from "./components/layout/Sidebar";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
-import { api, isTauri, onQuitRequested, onSessionBackendChanged, onSessionUpdated } from "./lib/api";
+import { api, isTauri, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
+import { MemoryPage } from "./pages/Memory";
 import { Dashboard } from "./pages/Dashboard";
 import { ProjectDetail } from "./pages/ProjectDetail";
 import { ProjectsPage } from "./pages/Projects";
@@ -150,6 +151,7 @@ function Page() {
     case "provider": return <ProviderPage id={route.id} />;
     case "prompts": return <PromptsPage />;
     case "analytics": return <AnalyticsPage />;
+    case "memory": return <MemoryPage />;
     case "settings": return <SettingsPage />;
     case "recovery": return <RecoveryPage />;
   }
@@ -164,9 +166,16 @@ export default function App() {
     void boot();
     const un = onSessionUpdated((s) => upsertSession({ ...s, live: s.pid != null && !s.endedAt }));
     const un2 = onSessionBackendChanged(() => useApp.getState().bumpBackendEpoch());
+    // Quotas: pushed on every new sample, re-read every minute so expired windows disappear.
+    const refreshQuota = () => void useApp.getState().refreshQuota();
+    refreshQuota();
+    const un3 = onUsageUpdated(refreshQuota);
+    const timer = window.setInterval(refreshQuota, 60_000);
     return () => {
       void un.then((f) => f());
       void un2.then((f) => f());
+      void un3.then((f) => f());
+      window.clearInterval(timer);
     };
   }, [boot, upsertSession]);
 

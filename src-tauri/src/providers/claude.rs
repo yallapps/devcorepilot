@@ -50,6 +50,74 @@ pub fn hook_settings(relay: &Path) -> serde_json::Value {
     serde_json::json!({ "hooks": hooks })
 }
 
+/// Result of looking up the user's own status line configuration.
+#[derive(Debug, Clone, PartialEq)]
+pub enum UserStatusline {
+    /// `disableAllHooks` is set: no status line (and no capture) for this session.
+    Disabled,
+    None,
+    Command(serde_json::Value),
+}
+
+/// The user's own `statusLine` (documented settings key), looked up like Claude Code does:
+/// `<cwd>/.claude/settings.local.json`, then `<cwd>/.claude/settings.json`, then the user
+/// settings (`$CLAUDE_CONFIG_DIR` or `~/.claude`). Returns `Disabled` when the user disabled
+/// hooks and status lines altogether (`disableAllHooks`), which DevCorePilot respects.
+pub fn user_statusline(cwd: &Path) -> UserStatusline {
+    let config = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(std::path::PathBuf::from)
+        .or_else(|| home_dir().map(|h| h.join(".claude")));
+    let files = [
+        Some(cwd.join(".claude").join("settings.local.json")),
+        Some(cwd.join(".claude").join("settings.json")),
+        config.map(|c| c.join("settings.json")),
+    ];
+    let mut found = None;
+    for f in files.into_iter().flatten() {
+        let Some(v) = std::fs::read(&f)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        else {
+            continue;
+        };
+        if v.get("disableAllHooks").and_then(|x| x.as_bool()) == Some(true) {
+            return UserStatusline::Disabled;
+        }
+        if found.is_none()
+            && let Some(sl) = v.get("statusLine").filter(|sl| {
+                sl.get("type").and_then(|t| t.as_str()) == Some("command")
+                    && sl.get("command").and_then(|c| c.as_str()).is_some()
+            })
+        {
+            found = Some(sl.clone());
+        }
+    }
+    found.map_or(UserStatusline::None, UserStatusline::Command)
+}
+
+/// Settings for one launch: hooks, plus (when capturing usage) a `statusLine` pointing to the
+/// status relay. The user's own status line keeps its look: its command is chained by the
+/// relay (passed through the environment) and its `padding` / `refreshInterval` are kept.
+pub fn launch_settings(
+    relay: &Path,
+    user_sl: Option<&serde_json::Value>,
+    capture: bool,
+) -> serde_json::Value {
+    let mut s = hook_settings(relay);
+    if capture {
+        let p = relay.to_string_lossy().replace('\\', "/");
+        let mut sl =
+            serde_json::json!({ "type": "command", "command": format!("\"{p}\" status-relay") });
+        for k in ["padding", "refreshInterval", "hideVimModeIndicator"] {
+            if let Some(v) = user_sl.and_then(|u| u.get(k)) {
+                sl[k] = v.clone();
+            }
+        }
+        s["statusLine"] = sl;
+    }
+    s
+}
+
 impl AgentProvider for ClaudeCodeAdapter {
     fn info(&self) -> ProviderInfo {
         ProviderInfo {
@@ -108,17 +176,64 @@ impl AgentProvider for ClaudeCodeAdapter {
                 id.clone()
             }
         };
+        let mut env = hook_env(ctx, ProviderId::ClaudeCode);
         if let Some(h) = ctx.hook {
             // --settings is not restored on resume, so it is passed on every launch.
+            let user_sl = user_statusline(&ctx.cwd);
+            let capture = ctx.capture_usage && !matches!(user_sl, UserStatusline::Disabled);
+            let user_sl = match user_sl {
+                UserStatusline::Command(v) => Some(v),
+                _ => None,
+            };
+            if capture
+                && let Some(cmd) = user_sl
+                    .as_ref()
+                    .and_then(|s| s.get("command"))
+                    .and_then(|c| c.as_str())
+            {
+                env.push((crate::hooks::ENV_USER_STATUSLINE.into(), cmd.to_string()));
+            }
+            let content = serde_json::to_string_pretty(&launch_settings(
+                &h.relay_executable,
+                user_sl.as_ref(),
+                capture,
+            ))?;
             let dir = ctx.data_dir.join("hooks");
             std::fs::create_dir_all(&dir)?;
-            let file = dir.join("claude-settings.json");
-            let content = serde_json::to_string_pretty(&hook_settings(&h.relay_executable))?;
+            // One file per distinct content (status line options may differ per project).
+            let digest = content.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
+                (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
+            });
+            let file = dir.join(format!("claude-settings-{digest:016x}.json"));
             if std::fs::read_to_string(&file).ok().as_deref() != Some(content.as_str()) {
                 std::fs::write(&file, content)?;
             }
             args.push("--settings".into());
             args.push(file.to_string_lossy().into_owned());
+        }
+        if let (LaunchMode::New, Some(mem)) = (&ctx.mode, ctx.memory_context.as_deref()) {
+            // Documented: appended to the default system prompt, for this session only.
+            args.push("--append-system-prompt".into());
+            args.push(mem.to_string());
+        }
+        if ctx.memory_mcp
+            && let Some(exe) = memory_mcp_executable(ctx)
+        {
+            // Documented `--mcp-config`: adds this server to the user's own MCP servers.
+            let cfg = serde_json::json!({ "mcpServers": { crate::mcp::SERVER_NAME: {
+                "type": "stdio",
+                "command": exe.to_string_lossy(),
+                "args": ["mcp-memory", "--data-dir", ctx.data_dir.to_string_lossy()]
+            }}});
+            let dir = ctx.data_dir.join("hooks");
+            std::fs::create_dir_all(&dir)?;
+            let file = dir.join("claude-mcp-memory.json");
+            let content = serde_json::to_string_pretty(&cfg)?;
+            if std::fs::read_to_string(&file).ok().as_deref() != Some(content.as_str()) {
+                std::fs::write(&file, content)?;
+            }
+            // `--mcp-config` is variadic: the `=` form keeps the next arguments (prompt) intact.
+            args.push(format!("--mcp-config={}", file.to_string_lossy()));
         }
         args.extend(ctx.extra_args.iter().cloned());
         if let (LaunchMode::New, Some(p)) = (
@@ -130,7 +245,7 @@ impl AgentProvider for ClaudeCodeAdapter {
         Ok(LaunchSpec {
             program: ctx.executable.clone(),
             args,
-            env: hook_env(ctx, ProviderId::ClaudeCode),
+            env,
             provider_session_id: Some(provider_session_id),
         })
     }
@@ -208,13 +323,16 @@ mod tests {
         LaunchContext {
             session_id: "4b6f0a43-8a7b-4f5e-9d61-1d7f8d9b2c11",
             executable: PathBuf::from("claude"),
-            cwd: PathBuf::from("."),
+            cwd: dir.to_path_buf(),
             name: "Refactor auth",
             mode,
             hook,
             data_dir: dir.to_path_buf(),
             extra_args: &[],
             initial_prompt: None,
+            capture_usage: true,
+            memory_context: None,
+            memory_mcp: false,
         }
     }
 
@@ -247,15 +365,68 @@ mod tests {
             spec.provider_session_id.as_deref(),
             Some("4b6f0a43-8a7b-4f5e-9d61-1d7f8d9b2c11")
         );
-        let settings: serde_json::Value = serde_json::from_str(
-            &std::fs::read_to_string(dir.path().join("hooks/claude-settings.json")).unwrap(),
-        )
-        .unwrap();
+        let file = &spec.args[spec.args.iter().position(|a| a == "--settings").unwrap() + 1];
+        let settings: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
         let cmd = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
             .as_str()
             .unwrap();
         assert_eq!(cmd, "\"C:/Program Files/DCP/dcp.exe\" hook-relay");
+        assert_eq!(
+            settings["statusLine"]["command"],
+            "\"C:/Program Files/DCP/dcp.exe\" status-relay"
+        );
         assert!(spec.env.iter().any(|(k, v)| k == ENV_PORT && v == "4000"));
+    }
+
+    #[test]
+    fn user_statusline_is_chained_and_disable_all_hooks_is_respected() {
+        let dir = tempfile::tempdir().unwrap();
+        let hook = HookEndpoint {
+            relay_executable: PathBuf::from("/opt/dcp"),
+            port: 1,
+            token: "t".into(),
+        };
+        let claude_dir = dir.path().join(".claude");
+        std::fs::create_dir_all(&claude_dir).unwrap();
+        std::fs::write(
+            claude_dir.join("settings.json"),
+            r#"{"statusLine":{"type":"command","command":"~/.claude/sl.sh","padding":2}}"#,
+        )
+        .unwrap();
+        let spec = ClaudeCodeAdapter
+            .build_launch(&ctx(LaunchMode::New, Some(&hook), dir.path()))
+            .unwrap();
+        assert!(
+            spec.env
+                .iter()
+                .any(|(k, v)| k == crate::hooks::ENV_USER_STATUSLINE && v == "~/.claude/sl.sh")
+        );
+        let file = &spec.args[spec.args.iter().position(|a| a == "--settings").unwrap() + 1];
+        let s: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(s["statusLine"]["padding"], 2);
+        assert_eq!(s["statusLine"]["command"], "\"/opt/dcp\" status-relay");
+
+        // The local file wins and disables everything: no status line is injected.
+        std::fs::write(
+            claude_dir.join("settings.local.json"),
+            r#"{"disableAllHooks":true}"#,
+        )
+        .unwrap();
+        let spec = ClaudeCodeAdapter
+            .build_launch(&ctx(LaunchMode::New, Some(&hook), dir.path()))
+            .unwrap();
+        let file = &spec.args[spec.args.iter().position(|a| a == "--settings").unwrap() + 1];
+        let s: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert!(s.get("statusLine").is_none());
+        assert!(
+            !spec
+                .env
+                .iter()
+                .any(|(k, _)| k == crate::hooks::ENV_USER_STATUSLINE)
+        );
     }
 
     #[test]
@@ -265,6 +436,45 @@ mod tests {
             .build_launch(&ctx(LaunchMode::Resume("abc".into()), None, dir.path()))
             .unwrap();
         assert_eq!(spec.args, vec!["--resume", "abc"]);
+    }
+
+    #[test]
+    fn memory_is_appended_to_new_sessions_only_and_mcp_is_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let hook = HookEndpoint {
+            relay_executable: PathBuf::from("/opt/dcp"),
+            port: 1,
+            token: "t".into(),
+        };
+        let mut c = ctx(LaunchMode::New, Some(&hook), dir.path());
+        c.memory_context = Some("# Memory\n- decision: use argon2".into());
+        c.memory_mcp = true;
+        let spec = ClaudeCodeAdapter.build_launch(&c).unwrap();
+        let i = spec
+            .args
+            .iter()
+            .position(|a| a == "--append-system-prompt")
+            .unwrap();
+        assert!(spec.args[i + 1].contains("use argon2"));
+        let mcp = spec
+            .args
+            .iter()
+            .find_map(|a| a.strip_prefix("--mcp-config="))
+            .unwrap();
+        let cfg: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(mcp).unwrap()).unwrap();
+        let server = &cfg["mcpServers"][crate::mcp::SERVER_NAME];
+        assert_eq!(server["command"], "/opt/dcp");
+        assert_eq!(server["args"][0], "mcp-memory");
+
+        let mut r = ctx(LaunchMode::Resume("abc".into()), Some(&hook), dir.path());
+        r.memory_context = Some("# Memory".into());
+        let spec = ClaudeCodeAdapter.build_launch(&r).unwrap();
+        assert!(
+            !spec.args.iter().any(|a| a == "--append-system-prompt"),
+            "never re-injected on resume"
+        );
+        assert!(!spec.args.iter().any(|a| a.starts_with("--mcp-config")));
     }
 
     #[test]

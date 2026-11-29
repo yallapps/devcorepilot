@@ -2,7 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { ProviderId, Worktree } from "../../lib/types";
+import type { MemoryPreview, ProviderId, Worktree } from "../../lib/types";
 import { cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
@@ -42,6 +42,17 @@ export function NewSessionDialog() {
   );
   const det = detections[provider];
 
+  // AI memory offered to this session (only when enabled with consent; Claude Code only).
+  const [memory, setMemory] = useState<MemoryPreview | null>(null);
+  const [includeMemory, setIncludeMemory] = useState(true);
+  const [showMemory, setShowMemory] = useState(false);
+  useEffect(() => {
+    setMemory(null);
+    setIncludeMemory(true);
+    if (!newSessionOpen || !cwd || provider !== "claude-code") return;
+    api.aiMemoryPreview(cwd, projectId || undefined).then(setMemory, () => {});
+  }, [newSessionOpen, cwd, projectId, provider]);
+
   const addFolder = async () => {
     const dir = await openDialog({ directory: true, multiple: false, title: "Choose a project folder" });
     if (typeof dir !== "string") return;
@@ -65,6 +76,7 @@ export function NewSessionDialog() {
         cwd: worktree || undefined,
         name: name.trim() || undefined,
         initialPrompt: prompt.trim() || undefined,
+        includeMemory: memory ? includeMemory : undefined,
       });
       upsertSession(s);
       closeNewSession();
@@ -179,6 +191,22 @@ export function NewSessionDialog() {
           <Label hint="optional — sent as the agent's first prompt">Initial prompt</Label>
           <Textarea rows={3} value={prompt} maxLength={20000} placeholder="What should the agent work on?" onChange={(e) => setPrompt(e.target.value)} />
         </div>
+        {memory && (
+          <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={includeMemory} onChange={(e) => setIncludeMemory(e.target.checked)} aria-label="Include memory" />
+              <span>
+                Include memory from previous sessions ({memory.count} note{memory.count > 1 ? "s" : ""}, {memory.text.length.toLocaleString()} characters)
+              </span>
+              <button className="ml-auto text-accent hover:underline" onClick={() => setShowMemory((v) => !v)}>
+                {showMemory ? "Hide" : "Preview"}
+              </button>
+            </label>
+            {showMemory && (
+              <pre className="selectable mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded bg-bg p-2 font-mono text-[11px] text-fg-muted">{memory.text}</pre>
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );

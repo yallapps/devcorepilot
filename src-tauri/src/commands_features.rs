@@ -105,6 +105,16 @@ pub async fn queue_send_next(
     check_id(&session_id)?;
     let st = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some((pct, resets_at)) =
+            crate::usage::paused_by_ceiling(&st.db, chrono::Utc::now().timestamp())
+        {
+            let at = chrono::DateTime::from_timestamp(resets_at, 0)
+                .map(|d| d.with_timezone(&chrono::Local).format("%a %H:%M").to_string())
+                .unwrap_or_default();
+            return Err(AppError::Conflict(format!(
+                "usage ceiling reached ({pct:.0}% used): queued prompts are paused until the window resets ({at})"
+            )));
+        }
         let Some(item) = st.db.with(|c| features::queue_next(c, &session_id))? else {
             return Ok(None);
         };
@@ -333,4 +343,45 @@ fn build_handoff(st: &AppState, session_id: &str) -> AppResult<String> {
     }
     md += "\n## Remaining tasks\n\n- _List what is left to do._\n";
     Ok(md)
+}
+
+// ───────────── Usage & quotas (measured, Lot A.3) ─────────────
+
+/// Consumption over the last `days` days from the providers' documented usage data.
+#[tauri::command]
+pub async fn usage_report(
+    state: State<'_, Arc<AppState>>,
+    days: i64,
+) -> AppResult<crate::usage::UsageReport> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || st.db.with(|c| crate::usage::report(c, days)))
+        .await
+        .map_err(|e| AppError::Process(e.to_string()))?
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaView {
+    #[serde(flatten)]
+    snapshot: crate::usage::QuotaSnapshot,
+    /// Ceiling (percent) above which queued prompts pause, if enabled.
+    ceiling: Option<f64>,
+    paused: bool,
+}
+
+/// Latest quota windows still in force (Claude status line `rate_limits`).
+#[tauri::command]
+pub async fn usage_quota(state: State<'_, Arc<AppState>>) -> AppResult<QuotaView> {
+    let st = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let now = chrono::Utc::now().timestamp();
+        let snapshot = st.db.with(|c| crate::usage::quota_current(c, now))?;
+        Ok(QuotaView {
+            ceiling: crate::usage::ceiling(&st.db),
+            paused: crate::usage::paused_by_ceiling(&st.db, now).is_some(),
+            snapshot,
+        })
+    })
+    .await
+    .map_err(|e| AppError::Process(e.to_string()))?
 }

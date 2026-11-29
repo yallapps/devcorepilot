@@ -1,14 +1,14 @@
 import { copyText } from "../../lib/clipboard";
-import { Copy, FileDiff, GitBranch, RefreshCw } from "lucide-react";
+import { Brain, Copy, FileDiff, GitBranch, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "../../lib/api";
-import type { GitOverview, Session, SessionEvent } from "../../lib/types";
+import { api, errorMessage, onMemoryUpdated } from "../../lib/api";
+import type { AiMemory, GitOverview, Session, SessionEvent } from "../../lib/types";
 import { basename, relativeTime } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderLabel, StatusBadge } from "../badges";
 import { DiffDialog } from "../git/DiffDialog";
 import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
-import { EmptyState, IconButton, SectionTitle } from "../ui";
+import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
 function Row({ label, children, copy }: { label: string; children: React.ReactNode; copy?: string }) {
   return (
@@ -92,6 +92,64 @@ export function SessionGit({ session }: { session: Session }) {
   );
 }
 
+/** The session's AI memory (opt-in). Summarizing sends the conversation to its provider. */
+function SessionMemory({ session }: { session: Session }) {
+  const { toast, navigate } = useApp();
+  const [memory, setMemory] = useState<AiMemory | null>(null);
+  const [enabled, setEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () => {
+      api.aiMemoryForSession(session.id).then(setMemory, () => {});
+      api.aiMemoryStatus().then((s) => setEnabled(s.enabled), () => {});
+    };
+    load();
+    const un = onMemoryUpdated(load);
+    return () => void un.then((f) => f());
+  }, [session.id]);
+  if (!memory && !enabled) return null;
+  return (
+    <div>
+      <SectionTitle
+        action={
+          enabled && session.providerSessionId ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  setMemory(await api.aiMemorySummarize(session.id));
+                } catch (e) {
+                  toast({ kind: "error", title: "No summary", body: errorMessage(e) });
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              <Brain /> {memory ? "Update" : "Summarize now"}
+            </Button>
+          ) : undefined
+        }
+      >
+        Memory
+      </SectionTitle>
+      {memory ? (
+        <button className="w-full rounded-md border border-border bg-panel-2 p-2.5 text-left text-xs hover:border-border-strong" onClick={() => navigate({ name: "memory" })}>
+          <div className="font-medium text-fg">{memory.title}</div>
+          <div className="mt-1 line-clamp-4 text-fg-muted">{memory.summary}</div>
+          {memory.items.length > 0 && <div className="mt-1 text-[11px] text-fg-subtle">{memory.items.length} items · open Memory to edit</div>}
+        </button>
+      ) : (
+        <div className="text-xs text-fg-subtle">
+          {session.live ? "Summarized when the session ends." : session.providerSessionId ? "No summary yet." : "No provider session id: cannot be summarized."}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function SessionDetails({ session }: { session: Session }) {
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const projects = useApp((s) => s.projects);
@@ -136,6 +194,8 @@ export function SessionDetails({ session }: { session: Session }) {
         {session.exitCode != null && <Row label="Exit code">{session.exitCode}</Row>}
         <Row label="Status source">{session.statusConfidence === "measured" ? "Provider event (measured)" : "Estimated"}</Row>
       </div>
+
+      <SessionMemory session={session} />
 
       <SessionGit session={session} />
 

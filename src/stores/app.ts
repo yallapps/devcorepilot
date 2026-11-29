@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { api, errorMessage } from "../lib/api";
 import type {
   AppInfo,
+  QuotaView,
   Project,
   ProviderDetection,
   ProviderEntry,
@@ -19,6 +20,7 @@ export type Route =
   | { name: "provider"; id: ProviderId }
   | { name: "prompts" }
   | { name: "analytics" }
+  | { name: "memory" }
   | { name: "settings"; section?: string }
   | { name: "recovery" };
 
@@ -39,6 +41,9 @@ interface AppStore {
   /** Incremented when the session host connection is replaced (terminals re-attach). */
   backendEpoch: number;
   bumpBackendEpoch: () => void;
+  /** Latest provider quota windows (measured) and the usage ceiling. */
+  quota: QuotaView | null;
+  refreshQuota: () => Promise<void>;
   booted: boolean;
   bootError: string | null;
   boot: () => Promise<void>;
@@ -112,6 +117,14 @@ export const useApp = create<AppStore>((set, get) => ({
   navigate: (route) => set({ route }),
 
   info: null,
+  quota: null,
+  refreshQuota: async () => {
+    try {
+      set({ quota: await api.usageQuota() });
+    } catch {
+      /* keep the last value */
+    }
+  },
   backendEpoch: 0,
   bumpBackendEpoch: () => {
     set((s) => ({ backendEpoch: s.backendEpoch + 1 }));

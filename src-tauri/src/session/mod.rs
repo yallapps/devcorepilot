@@ -49,6 +49,10 @@ pub trait SessionSink: Send + Sync {
     fn notify(&self, kind: NotificationKind, title: &str, body: &str);
     /// The PTY backend was replaced (host reconnection): terminal views must re-attach.
     fn backend_changed(&self) {}
+    /// New usage or quota data was recorded (measured, from the provider).
+    fn usage_updated(&self) {}
+    /// A session process ended (for follow-up work such as the opt-in AI memory summary).
+    fn session_ended(&self, _rec: &SessionRecord) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +85,9 @@ pub struct CreateSessionRequest {
     pub initial_prompt: Option<String>,
     pub cols: Option<u16>,
     pub rows: Option<u16>,
+    /// Offer the AI memory of this project to the new session (default: yes, when enabled).
+    #[serde(default)]
+    pub include_memory: Option<bool>,
 }
 
 /// Produces a replacement backend after the detached host connection was lost.
@@ -93,6 +100,8 @@ pub struct SessionManager {
     hook: RwLock<Option<HookEndpoint>>,
     reconnector: Mutex<Option<Reconnector>>,
     last_reconnect: Mutex<Option<std::time::Instant>>,
+    /// Reset time of the quota window already notified as over the ceiling.
+    quota_alerted: Mutex<Option<i64>>,
     data_dir: PathBuf,
     running: Mutex<HashMap<String, Arc<Running>>>,
 }
@@ -111,6 +120,7 @@ impl SessionManager {
             backend: RwLock::new(backend.clone()),
             reconnector: Mutex::new(None),
             last_reconnect: Mutex::new(None),
+            quota_alerted: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
         });
@@ -292,6 +302,7 @@ impl SessionManager {
             LaunchMode::New,
             size(req.cols, req.rows),
             req.initial_prompt.as_deref(),
+            req.include_memory.unwrap_or(true),
         ) {
             Ok(r) => Ok(r),
             Err(e) => {
@@ -338,7 +349,13 @@ impl SessionManager {
         validate_dir(&rec.cwd)?;
         self.db
             .with(|c| repo::event_insert(c, id, "resume_requested", None))?;
-        self.spawn(&rec, LaunchMode::Resume(psid), size(cols, rows), None)
+        self.spawn(
+            &rec,
+            LaunchMode::Resume(psid),
+            size(cols, rows),
+            None,
+            false,
+        )
     }
 
     fn spawn(
@@ -347,6 +364,7 @@ impl SessionManager {
         mode: LaunchMode,
         size: (u16, u16),
         initial_prompt: Option<&str>,
+        include_memory: bool,
     ) -> AppResult<SessionRecord> {
         let provider = ProviderId::parse(&rec.provider)
             .ok_or_else(|| AppError::Validation("unknown provider".into()))?;
@@ -364,6 +382,30 @@ impl SessionManager {
             detect::resolve_executable(adapter.info().executable_name, cfg.custom_path.as_deref())
                 .map_err(AppError::Provider)?;
         let hook = self.hook.read().clone();
+        let capture_usage = self
+            .db
+            .with(|c| repo::setting_get(c, "usage.captureStatusline"))
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(true);
+        // AI memory (opt-in with consent): offered to new sessions only, MCP search for all.
+        let memory_context = (include_memory
+            && matches!(mode, LaunchMode::New)
+            && crate::memory::inject_enabled(&self.db))
+        .then(|| {
+            self.db
+                .with(|c| crate::memory::context_for(c, rec.project_id.as_deref(), &rec.cwd))
+                .ok()
+                .flatten()
+        })
+        .flatten();
+        let memory_mcp = crate::memory::mcp_enabled(&self.db);
+        if let Some((_, n)) = &memory_context {
+            let _ = self.db.with(|c| {
+                repo::event_insert(c, &rec.id, "memory_offered", Some(&format!("{n} memories")))
+            });
+        }
         let spec = adapter.build_launch(&LaunchContext {
             session_id: &rec.id,
             executable: exe,
@@ -374,6 +416,9 @@ impl SessionManager {
             data_dir: self.data_dir.clone(),
             extra_args: &cfg.extra_args,
             initial_prompt,
+            capture_usage,
+            memory_context: memory_context.map(|(t, _)| t),
+            memory_mcp,
         })?;
 
         let (program, prefix) = detect::spawn_target(&spec.program);
@@ -671,10 +716,55 @@ impl SessionManager {
             )
         });
         self.emit(id);
+        self.ended(id);
     }
 
     pub fn handle_hook(&self, msg: HookMessage) {
         self.handle_hook_inner(msg, true);
+    }
+
+    /// Status line JSON forwarded by the status relay (Claude Code, documented): record it and
+    /// warn once per window when a quota crosses the configured ceiling.
+    fn record_usage(
+        &self,
+        id: &str,
+        run: &Running,
+        data: Option<&serde_json::Value>,
+        notify: bool,
+    ) {
+        let Some(data) = data else { return };
+        let sample = crate::usage::parse_statusline(data);
+        let inserted = self
+            .db
+            .with(|c| crate::usage::record(c, id, run.provider.as_str(), &sample))
+            .unwrap_or(false);
+        if !inserted {
+            return;
+        }
+        self.sink.usage_updated();
+        let Some(ceiling) = crate::usage::ceiling(&self.db) else {
+            return;
+        };
+        let now = chrono::Utc::now().timestamp();
+        let Ok(q) = self.db.with(|c| crate::usage::quota_current(c, now)) else {
+            return;
+        };
+        if let Some((pct, resets_at)) = q.max_used().filter(|(p, _)| *p >= ceiling) {
+            let mut alerted = self.quota_alerted.lock();
+            if *alerted != Some(resets_at) {
+                *alerted = Some(resets_at);
+                if notify {
+                    let at = chrono::DateTime::from_timestamp(resets_at, 0)
+                        .map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string())
+                        .unwrap_or_default();
+                    self.sink.notify(
+                        NotificationKind::NeedsInput,
+                        "Usage ceiling reached",
+                        &format!("{pct:.0}% of a usage window used. Queued prompts are paused until {at}."),
+                    );
+                }
+            }
+        }
     }
 
     fn handle_hook_inner(&self, msg: HookMessage, notify: bool) {
@@ -682,6 +772,12 @@ impl SessionManager {
             log::debug!("hook for unknown or finished session ignored");
             return;
         };
+        if msg.payload.get("devcorepilot").and_then(|k| k.as_str())
+            == Some(crate::hooks::STATUSLINE_KIND)
+        {
+            self.record_usage(&msg.session, &run, msg.payload.get("data"), notify);
+            return;
+        }
         let adapter = providers::provider(run.provider);
         let Some(sig) = adapter.interpret_event(&msg.payload) else {
             return;
@@ -807,6 +903,7 @@ impl SessionManager {
             )
         });
         self.emit(id);
+        self.ended(id);
         let display = providers::provider(run.provider).info().display_name;
         let title = format!("{display} · {}", run.name);
         if !notify {
@@ -819,6 +916,12 @@ impl SessionManager {
         } else if !stopped_by_user {
             self.sink
                 .notify(NotificationKind::SessionFinished, &title, "Session ended");
+        }
+    }
+
+    fn ended(&self, id: &str) {
+        if let Ok(rec) = self.db.with(|c| repo::session_get(c, id)) {
+            self.sink.session_ended(&rec);
         }
     }
 

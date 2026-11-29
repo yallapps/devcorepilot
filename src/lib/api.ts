@@ -17,6 +17,13 @@ import type {
   Session,
   SessionEvent,
   SessionFilter,
+  AiMemory,
+  AiMemoryItem,
+  AiMemoryStatus,
+  BackfillProgress,
+  MemoryPreview,
+  QuotaView,
+  UsageReport,
   UsageSummary,
 } from "./types";
 
@@ -114,6 +121,24 @@ export const api = {
   // handoff & analytics
   handoffDraft: (sessionId: string) => call<string>("handoff_draft", { sessionId }),
   usageSummary: (days: number) => call<UsageSummary>("usage_summary", { days }),
+  usageReport: (days: number) => call<UsageReport>("usage_report", { days }),
+  usageQuota: () => call<QuotaView>("usage_quota"),
+
+  // AI memory (opt-in, explicit consent)
+  aiMemoryStatus: () => call<AiMemoryStatus>("ai_memory_status"),
+  aiMemorySetEnabled: (enabled: boolean, consent: boolean) => call<AiMemoryStatus>("ai_memory_set_enabled", { enabled, consent }),
+  aiMemoriesList: (filter?: { projectId?: string; cwd?: string; query?: string; limit?: number }) =>
+    call<AiMemory[]>("ai_memories_list", { filter }),
+  aiMemoryForSession: (sessionId: string) => call<AiMemory | null>("ai_memory_for_session", { sessionId }),
+  aiMemoryUpdate: (id: string, patch: { title?: string; summary?: string; items?: AiMemoryItem[]; pinned?: boolean }) =>
+    call<AiMemory>("ai_memory_update", { id, patch }),
+  aiMemoryDelete: (id: string) => call<void>("ai_memory_delete", { id }),
+  aiMemoryNote: (note: { projectId?: string; cwd?: string; title: string; summary: string; pinned?: boolean }) =>
+    call<AiMemory>("ai_memory_note", { note }),
+  aiMemoryMarkdown: (id: string) => call<string>("ai_memory_markdown", { id }),
+  aiMemoryPreview: (cwd: string, projectId?: string) => call<MemoryPreview | null>("ai_memory_preview", { projectId, cwd }),
+  aiMemorySummarize: (sessionId: string) => call<AiMemory>("ai_memory_summarize", { sessionId }),
+  aiMemoryBackfill: (projectId?: string, limit?: number) => call<number>("ai_memory_backfill", { projectId, limit }),
 };
 
 export function onSessionUpdated(cb: (s: Omit<Session, "live">) => void): Promise<UnlistenFn> {
@@ -122,6 +147,20 @@ export function onSessionUpdated(cb: (s: Omit<Session, "live">) => void): Promis
 
 export function onQuitRequested(cb: () => void): Promise<UnlistenFn> {
   return listen("quit-requested", () => cb());
+}
+
+/** AI memories were created, edited or deleted. */
+export function onMemoryUpdated(cb: () => void): Promise<UnlistenFn> {
+  return listen("memory-updated", () => cb());
+}
+
+export function onMemoryBackfill(cb: (p: BackfillProgress) => void): Promise<UnlistenFn> {
+  return listen<BackfillProgress>("memory-backfill", (e) => cb(e.payload));
+}
+
+/** New measured usage / quota data was recorded. */
+export function onUsageUpdated(cb: () => void): Promise<UnlistenFn> {
+  return listen("usage-updated", () => cb());
 }
 
 /** The session host connection was re-established: terminal views must re-attach. */

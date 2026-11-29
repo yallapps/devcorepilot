@@ -14,6 +14,8 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
 | 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
 | A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
+| A.2 | AI memory (opt-in, consent): summaries by the user’s CLI, local storage with FTS5 search, edit / pin / delete / notes, offered to new sessions, local MCP server, catch-up of past sessions | ✅ (Windows verified live with Claude Code; Codex summary implemented, not yet live-verified) |
+| A.3 | Usage & quotas: status line capture (chaining the user’s own), permanent quota bar, consumption by session / day / project / model, queue pause at a ceiling | ✅ (Windows verified live with Claude Code; Codex unsupported by provider) |
 
 ## Feature matrix
 
@@ -26,7 +28,8 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | Notifications | ✅ needs input, turn complete, failures | ✅ turn complete, exits | |
 | Prompt queue auto-send | ✅ live-tested (gating verified) | ✅ after a measured turn completion | TD-012 |
 | Handoff (as initial prompt) | ✅ | ✅ | ≤ 20 000 chars (command-line limit) |
-| Token usage | ⏳ statusline-based capture | ⏳ trusted hooks (opt-in) | never fabricated |
+| Usage & quotas | ✅ live-tested (status line: cost estimate, context, 5h/7d windows) | ⛔ no documented feed without trusted hooks; shown as “without data” | TD-017 |
+| Pause queued prompts at a usage ceiling | ✅ live-tested | n/a | never sends or approves anything |
 | Survives UI quit (session host) | ✅ live-tested | ✅ integration-tested (same mechanism) | TD-007 |
 | Restore after reboot | ✅ live-tested (`--resume`, simulated reboot) | 🟡 via `codex resume <id>` once the id is known | opt-in |
 
@@ -34,9 +37,9 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 
 Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
 
-1. A.3 Quotas & usage from the Claude statusline (measured; cost labelled *client estimate*), Codex documented fields.
-2. A.2 AI memory between sessions (opt-in, explicit consent), local MCP server, catch-up of old sessions.
-3. A.5 Discovery of sessions started elsewhere (`claude agents --json`; Codex best effort, flagged).
+1. A.5 Discovery of sessions started elsewhere (`claude agents --json`; Codex best effort, flagged).
+2. Opt-in Codex hooks installer (with trust explanation): approval detection and `PostModelRequest` token usage.
+3. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).
 4. A.7 Notifications: sound, per-session mute, grouping, click opens the session.
 5. A.4 Organization: groups, pinning, colors, templates, Ctrl+K, FTS5 search, exports, open in editor, broadcast, scheduled prompts.
 6. A.6 Worktrees end to end (changes panel, confirmed commit, proposed merge).

@@ -24,7 +24,9 @@ organized — with no account and no cloud backend.
 | Prompt queue | Queue, reorder, edit; auto-send **only** when the agent reports a measured Ready state |
 | Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
 | Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
+| AI memory (opt-in) | Session summaries written by your own CLI after explicit consent, searchable (FTS5), editable, offered to new sessions, local MCP server for agents, catch-up of past sessions |
 | Project memory | Architecture, conventions, decisions, dependencies, issues, instructions — edit, export, delete |
+| Usage & quotas | Claude Code 5-hour / 7-day quota bar, consumption by session / day / project / model (cost labelled as a client estimate), optional queue pause at a ceiling — from the documented status line data, your own status line kept |
 | Analytics | Sessions and agent run time per day / provider / project — measured only, no invented tokens or costs |
 | Desktop | Tray, Hide vs Quit (keep or stop sessions) vs Stop all, launch at login, single instance, native notifications, dark & light themes, shortcuts |
 
@@ -89,7 +91,10 @@ the UI is driven end to end without touching your real data.
   dialog appears in the terminal; statuses are estimated until you accept it.
 - Plain shell terminals (PowerShell, cmd, WSL, bash, zsh) are not yet a session type; agent sessions
   run the agent CLI directly.
-- Token usage and costs are not displayed (no documented source for interactive sessions is used yet).
+- AI memory: offering memory to new sessions works for Claude Code only (Codex gets the MCP server); Codex summaries
+  are implemented but not yet verified live. Summaries are model output: review them in the Memory page.
+- Usage and quotas are available for Claude Code only (status line). Quotas exist only for subscription accounts and
+  appear after the first reply of a session. Codex usage needs trusted hooks (not installed by DevCorePilot yet).
 - UI language: English.
 - Verified end-to-end on Windows 11. macOS and Linux are compiled and unit-tested by CI but
   have not yet been validated manually.

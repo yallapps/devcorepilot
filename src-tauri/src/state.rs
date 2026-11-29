@@ -20,6 +20,7 @@ pub struct AppState {
 pub struct TauriSink {
     pub app: AppHandle,
     pub db: Arc<Database>,
+    pub data_dir: PathBuf,
 }
 
 impl TauriSink {
@@ -39,6 +40,36 @@ impl SessionSink for TauriSink {
     }
     fn backend_changed(&self) {
         let _ = self.app.emit("session-backend-changed", ());
+    }
+    fn usage_updated(&self) {
+        let _ = self.app.emit("usage-updated", ());
+    }
+
+    /// Opt-in AI memory: summarize the session in the background once it ended (consent, auto
+    /// mode, a real turn and quota headroom are all checked by `should_auto_summarize`).
+    fn session_ended(&self, rec: &SessionRecord) {
+        if !crate::memory::should_auto_summarize(&self.db, rec) {
+            return;
+        }
+        let (db, dir, app, id) = (
+            self.db.clone(),
+            self.data_dir.clone(),
+            self.app.clone(),
+            rec.id.clone(),
+        );
+        std::thread::spawn(
+            move || match crate::memory::summarize_session(&db, &dir, &id) {
+                Ok(_) => {
+                    let _ = app.emit("memory-updated", ());
+                }
+                Err(e) => {
+                    log::warn!("automatic memory summary failed for {id}: {e}");
+                    let _ = db.with(|c| {
+                        repo::event_insert(c, &id, "memory_summary_failed", Some(&e.to_string()))
+                    });
+                }
+            },
+        );
     }
 
     fn notify(&self, kind: NotificationKind, title: &str, body: &str) {

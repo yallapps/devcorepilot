@@ -20,7 +20,10 @@ export function QueuePanel({ session }: { session: Session }) {
   useEffect(() => void load(), [load]);
 
   const pending = items.filter((i) => i.status === "pending");
-  const canSend = session.live && session.status === "ready" && session.statusConfidence === "measured";
+  // Usage ceiling (measured provider quota): auto-send waits until the window resets.
+  const quota = useApp((s) => s.quota);
+  const paused = Boolean(quota?.paused);
+  const canSend = session.live && session.status === "ready" && session.statusConfidence === "measured" && !paused;
 
   const sendNext = useCallback(async () => {
     if (inflight.current) return;
@@ -84,6 +87,11 @@ export function QueuePanel({ session }: { session: Session }) {
           </Tooltip>
         </div>
       </div>
+      {paused && (
+        <div className="border-b border-border px-3 py-1.5 text-[11px] text-danger" role="status">
+          Usage ceiling reached ({quota?.ceiling}%): queued prompts wait until the usage window resets. Change the ceiling in Settings › Usage & quotas.
+        </div>
+      )}
       {!session.statusConfidence || (session.provider === "codex" && session.statusConfidence === "estimated") ? (
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-fg-subtle">
           Codex reports readiness after each completed turn. Send your first prompt in the terminal; the queue continues from there.

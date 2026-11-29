@@ -4,7 +4,9 @@ import { DatabaseBackup, FolderOpen, Moon, Monitor, Sun } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { ProviderSetup } from "./Provider";
 import { Button, Card, Input, Kbd, PageHeader, Select, Switch } from "../components/ui";
+import { MemoryConsentDialog } from "../components/memory/MemoryConsent";
 import { api, errorMessage, isTauri } from "../lib/api";
+import type { AiMemoryStatus } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useApp } from "../stores/app";
 
@@ -41,6 +43,62 @@ export const shortcuts: { keys: string; action: string }[] = [
   { keys: "Ctrl/⌘ Shift C / V", action: "Copy / paste in terminal" },
   { keys: "Ctrl/⌘ ,", action: "Settings" },
 ];
+
+/** AI memory: off by default; turning it on requires explicit consent. */
+function MemorySettings() {
+  const { settings, setSetting, toast } = useApp();
+  const [status, setStatus] = useState<AiMemoryStatus | null>(null);
+  const [consent, setConsent] = useState(false);
+  useEffect(() => {
+    if (isTauri) void api.aiMemoryStatus().then(setStatus).catch(() => {});
+  }, []);
+  const bool = (k: string) => (settings[k] === undefined ? true : Boolean(settings[k]));
+  const on = Boolean(status?.enabled);
+  return (
+    <Section id="memory" title="AI memory" description="Off by default. Summaries are written by your own agent CLI and stored on this computer.">
+      <Field
+        label="AI memory"
+        hint={
+          on && status?.consentAt
+            ? `On since ${new Date(status.consentAt).toLocaleString()} (consent given). Turning it off withdraws consent.`
+            : "Summarize finished sessions with your agent CLI (the conversation is sent to the provider with your account)."
+        }
+      >
+        <Switch
+          checked={on}
+          onCheckedChange={async (v) => {
+            if (v) return setConsent(true);
+            try {
+              setStatus(await api.aiMemorySetEnabled(false, false));
+            } catch (e) {
+              toast({ kind: "error", title: "Not changed", body: errorMessage(e) });
+            }
+          }}
+        />
+      </Field>
+      {on && (
+        <>
+          <Field label="Summarize automatically when a session ends" hint="Skipped when a usage window is above 80%, and for sessions without any exchange.">
+            <Switch checked={bool("memory.ai.auto")} onCheckedChange={(v) => void setSetting("memory.ai.auto", v)} />
+          </Field>
+          <Field label="Offer memory to new sessions" hint="Claude Code: added to the session's system prompt (up to 4,000 characters, shown before launch). Can be unticked per session.">
+            <Switch checked={bool("memory.ai.inject")} onCheckedChange={(v) => void setSetting("memory.ai.inject", v)} />
+          </Field>
+          <Field label="Let agents search memory (local MCP server)" hint="Read-only. Each search still asks for your permission in the agent.">
+            <Switch checked={bool("memory.mcp")} onCheckedChange={(v) => void setSetting("memory.mcp", v)} />
+          </Field>
+          <Field label="Claude model for summaries">
+            <Input className="w-40" placeholder="haiku" value={String(settings["memory.ai.claudeModel"] ?? "")} onChange={(e) => void setSetting("memory.ai.claudeModel", e.target.value)} />
+          </Field>
+          <Field label="Codex model for summaries" hint="Empty = your Codex configuration's model.">
+            <Input className="w-40" placeholder="default" value={String(settings["memory.ai.codexModel"] ?? "")} onChange={(e) => void setSetting("memory.ai.codexModel", e.target.value)} />
+          </Field>
+        </>
+      )}
+      <MemoryConsentDialog open={consent} onOpenChange={setConsent} onEnabled={setStatus} />
+    </Section>
+  );
+}
 
 /** Where sessions actually live right now (measured, from the backend). */
 function PersistenceStatus() {
@@ -134,6 +192,30 @@ export function SettingsPage() {
           <Field label="Failures and crashes">{toggle("notifications.failures")}</Field>
           <Field label="Session ended">{toggle("notifications.sessionFinished")}</Field>
           <Field label="Only when DevCorePilot is not focused">{toggle("notifications.onlyWhenUnfocused")}</Field>
+        </Section>
+
+        <MemorySettings />
+
+        <Section id="usage" title="Usage & quotas" description="Measured from Claude Code's documented status line data. Nothing is sent anywhere.">
+          <Field
+            label="Capture usage and quotas (Claude Code)"
+            hint="DevCorePilot's status line relay reads the data Claude Code gives status lines, then shows your own status line unchanged (or a compact one if you have none). Applies to sessions started or resumed afterwards."
+          >
+            {toggle("usage.captureStatusline")}
+          </Field>
+          <Field label="Pause queued prompts at" hint="When a 5-hour or 7-day window reaches this level, queued prompts are not sent until it resets. Nothing is approved or sent automatically.">
+            <Select
+              className="w-28"
+              value={String(settings["usage.pauseAtPercent"] ?? 0)}
+              onChange={async (e) => {
+                await setSetting("usage.pauseAtPercent", Number(e.target.value));
+                void useApp.getState().refreshQuota();
+              }}
+            >
+              <option value="0">Off</option>
+              {[80, 90, 95, 99].map((n) => <option key={n} value={n}>{n}%</option>)}
+            </Select>
+          </Field>
         </Section>
 
         <Section id="behavior" title="Session behavior & startup">

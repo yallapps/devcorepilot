@@ -118,3 +118,14 @@ milliseconds. The server rejects connections without the per-launch random token
 - zustand stores per domain (`projects`, `sessions`, `providers`, `settings`, `ui`).
 - `src/lib/api.ts` is the only module that calls `invoke`; it is typed against `src/lib/types.ts`,
   which mirrors the Rust DTOs.
+
+## 9. Usage and AI memory
+
+- **Usage (TD-017).** Claude sessions get `statusLine: "<exe> status-relay"` in their per-launch settings. The relay
+  forwards the documented status line JSON through the hook channel (`{"devcorepilot":"statusline"}`), then prints
+  the user's own status line. `usage.rs` stores changed samples in `usage_samples` and derives quotas and consumption.
+- **AI memory (TD-018, opt-in).** `memory.rs` runs the provider CLI on a fork of the conversation (`claude -p
+  --fork-session --no-session-persistence …` / `codex exec fork --ephemeral …`) when a session ends (sink
+  `session_ended`), on demand or for catch-up; stores `ai_memories` + `ai_memories_fts`; builds the context offered to
+  new sessions. `mcp.rs` is the read-only stdio MCP server (`devcorepilot mcp-memory --data-dir <dir>`), opened with a
+  read-only SQLite connection.

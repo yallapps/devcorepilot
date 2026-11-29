@@ -35,6 +35,20 @@ impl Database {
         Ok(db)
     }
 
+    /// Read-only access for helper processes (local MCP server): no migration, no backup, no
+    /// writes. Fails if the database does not exist yet.
+    pub fn open_read_only(path: &Path) -> AppResult<Self> {
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            path: Some(path.to_path_buf()),
+        })
+    }
+
     /// In-memory database (tests).
     pub fn open_in_memory() -> AppResult<Self> {
         let db = Self {

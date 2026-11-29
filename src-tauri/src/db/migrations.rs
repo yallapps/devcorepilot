@@ -5,7 +5,7 @@
 //! - Every migration runs inside a transaction together with its version bump.
 //! - A backup (`VACUUM INTO`) is taken before applying pending migrations on an existing database.
 
-pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1)];
+pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3)];
 
 const V1: &str = r#"
 CREATE TABLE projects (
@@ -122,4 +122,53 @@ CREATE TABLE usage_records (
     recorded_at TEXT NOT NULL
 );
 CREATE INDEX idx_usage_provider_time ON usage_records(provider, recorded_at);
+"#;
+
+/// Usage samples from documented provider sources (Claude Code status line JSON). Replaces the
+/// generic `usage_records` table of V1, which was never written to.
+const V2: &str = r#"
+DROP TABLE IF EXISTS usage_records;
+CREATE TABLE usage_samples (
+    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id           TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    provider             TEXT NOT NULL,
+    source               TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    model                TEXT,
+    cost_usd             REAL,
+    ctx_used_pct         REAL,
+    five_hour_pct        REAL,
+    five_hour_resets_at  INTEGER,
+    seven_day_pct        REAL,
+    seven_day_resets_at  INTEGER,
+    payload              TEXT NOT NULL
+);
+CREATE INDEX idx_usage_session ON usage_samples(session_id, id);
+CREATE INDEX idx_usage_created ON usage_samples(created_at);
+"#;
+
+/// AI memory between sessions (Lot A.2, opt-in): one structured summary per session, editable,
+/// plus a full-text index (FTS5, accent-insensitive) shared by the UI and the local MCP server.
+const V3: &str = r#"
+CREATE TABLE ai_memories (
+    id          TEXT PRIMARY KEY,
+    session_id  TEXT REFERENCES sessions(id) ON DELETE SET NULL,
+    project_id  TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    cwd         TEXT NOT NULL,
+    provider    TEXT,
+    title       TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 300),
+    summary     TEXT NOT NULL,
+    items       TEXT NOT NULL DEFAULT '[]',
+    model       TEXT,
+    source      TEXT NOT NULL CHECK (source IN ('ai','user')),
+    pinned      INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1)),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_ai_memories_session ON ai_memories(session_id) WHERE session_id IS NOT NULL;
+CREATE INDEX idx_ai_memories_project ON ai_memories(project_id, updated_at DESC);
+CREATE INDEX idx_ai_memories_cwd ON ai_memories(cwd, updated_at DESC);
+CREATE VIRTUAL TABLE ai_memories_fts USING fts5(
+    memory_id UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
+);
 "#;

@@ -34,7 +34,7 @@ depends on a provider must be traceable to a row in this document.
 | Status: ended | `SessionEnd` (reason) + process exit | Documented |
 | Hook payload | stdin JSON: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, event fields (`message`, `notification_type`, `last_assistant_message`…) | Documented |
 | Transcript location | `~/.claude/projects/<cwd-encoded>/<session-id>.jsonl` (overridable by `CLAUDE_CONFIG_DIR`) | Documented — **line format declared internal/unstable: never parsed as a contract** |
-| Token usage / cost | Statusline JSON (`cost.total_cost_usd` = client-side estimate, `context_window.*` tokens) | Documented — interactive only via statusline command |
+| Usage, context, quotas | Status line command (`statusLine` in `--settings`) receives JSON: `model.{id,display_name}`, `cost.total_cost_usd` (documented as estimated client-side at list price; resets on `/clear`), `cost.total_duration_ms`, `context_window.{total_input_tokens,total_output_tokens,context_window_size,used_percentage}` (current context, not cumulative), `rate_limits.five_hour/seven_day.{used_percentage,resets_at}` (subscription accounts only, after the first API response) | Documented — **used** (Lot A.3) via `devcorepilot status-relay`, which chains the user’s own status line |
 | Background sessions | `--bg` (with `--resume <id>` continues that session in the background), `claude attach <id|name>`, `logs`, `stop`, `respawn`, `rm` | Documented (CLI help, 2.1.332) — evaluated for TD-007, **not used** for persistence (Claude-only; see below) |
 | List active sessions | `claude agents --json` → `[{pid, cwd, kind: interactive|background, startedAt, sessionId, name, status: idle|busy}]`, `--all` adds completed background sessions, `--cwd` filters | Documented (CLI help) — planned source for discovering sessions started outside DevCorePilot (Lot A.5) |
 | Worktree per session | `-w, --worktree [name]` | Documented (CLI help) |
@@ -57,7 +57,8 @@ depends on a provider must be traceable to a row in this document.
 | Turn complete | `-c 'notify=["<exe>", …]'` → `agent-turn-complete` with `thread-id`, `turn-id`, `cwd`, `last-assistant-message` | Documented |
 | Waiting for approval | `PermissionRequest` hook | Documented, but hooks require trust (see below) |
 | Lifecycle hooks | `hooks.json` / `[hooks]`; events `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SessionEnd`, … | Documented — **non-managed hooks must be trusted by hash via `/hooks`; per-invocation injection unconfirmed** |
-| Token usage | `PostModelRequest` hook `token_usage` | Documented (schema not fully confirmed) |
+| Token usage | `PostModelRequest` hook `token_usage` (sub-fields not documented); `codex exec --json` `turn.completed.usage` (non-interactive only); OpenTelemetry `turn.token_usage` | Documented — **not used**: hooks need hash trust, exec is non-interactive, OTel needs a collector. Codex sessions are reported as “without usage data” |
+| Rate limits (5h / weekly) | Shown by the TUI `/status`; no documented feed for external programs | **Unsupported** for DevCorePilot |
 
 **Consequences for DevCorePilot (v0.1)**
 - Codex status is **estimated**: process alive + PTY activity → *Working*; `agent-turn-complete` notify → *Ready* (measured); process exit → *Stopped/Failed* (measured). Approval prompts cannot be detected without trusted hooks, so the prompt queue never auto-sends to a Codex session unless its last measured event is a turn completion.
@@ -106,3 +107,34 @@ Each status carries a `confidence` field: `measured` or `estimated`. The UI alwa
 Decision: the session host is the persistence mechanism for all providers. `claude agents --json` is kept for
 discovery of sessions started elsewhere; attaching to a Claude background session from DevCorePilot (running
 `claude attach <id>` in a PTY) is a possible later interop and would be labelled as such.
+
+## Usage and quotas (Lot A.3, verified live 2026-11-28)
+
+- Claude Code sessions launched by DevCorePilot get `statusLine: { type: "command", command: "<devcorepilot> status-relay" }`
+  in their per-launch `--settings`. The relay forwards the documented JSON to DevCorePilot, then prints the user's own
+  status line (its command is looked up in `<cwd>/.claude/settings.local.json`, `<cwd>/.claude/settings.json`, then the
+  user settings, and run with the same stdin; `padding` / `refreshInterval` / `hideVimModeIndicator` are kept), or a
+  compact `model · ctx % · 5h % · 7d %` line when the user has none. `disableAllHooks` is respected (no injection).
+- Live check (Claude Code 2.1.332, Team account): `model.id = claude-opus-5-5`, `cost.total_cost_usd` present,
+  `context_window.context_window_size = 1000000`, `rate_limits.five_hour` and `seven_day` present after the first reply,
+  absent right after a resume until the next reply (as documented).
+- Consumption over time = sum of positive deltas of `cost.total_cost_usd` per session (a drop = `/clear`). It is always
+  labelled *client estimate*. Context tokens are shown as occupancy, never summed.
+- Windows-specific: the user's status line command is run with Git Bash when found (`CLAUDE_CODE_GIT_BASH_PATH`, or
+  `<git>\bin\bash.exe`), else `cmd /C` — best effort, as Claude Code's own shell choice is not documented for this case.
+
+## AI memory (Lot A.2, opt-in with consent, verified live 2026-11-28)
+
+| Use | Mechanism | Status |
+|---|---|---|
+| Summarize a Claude session | `claude -p --resume <id> --fork-session --no-session-persistence --tools "" --strict-mcp-config --disable-slash-commands --settings '{"disableAllHooks":true}' --output-format json --json-schema <schema> --model haiku "<prompt>"` | Documented — **used**. Live: 7–9 s with haiku; result in the JSON envelope; no transcript left (`--no-session-persistence`) |
+| Summarize a Codex session | `codex exec fork --ephemeral --skip-git-repo-check --output-schema <file> -c sandbox_mode="read-only" [-m <model>] <id> "<prompt>"` | Documented (CLI help 0.159.0) — implemented, **not yet verified live** |
+| Offer memory to a new session | Claude `--append-system-prompt <text>` (≤ 4,000 chars, new sessions only) | Documented — used, verified live (the new session quoted the memory title) |
+| Offer memory to Codex | No per-invocation system/developer prompt option confirmed | Not used — Codex gets the MCP server only |
+| Memory search for agents | Claude `--mcp-config=<file>` (adds to the user's servers); Codex `-c mcp_servers.devcorepilot_memory.command/args` | Documented — used (`devcorepilot mcp-memory`, read-only, stdio) |
+
+| # | Finding | Handling |
+|---|---|---|
+| F9 | `--mcp-config <configs...>` is **variadic**: placed before the positional prompt it swallows it (`Error: Input must be provided…`, exit 1). | Always passed as `--mcp-config=<file>`. |
+| F10 | Summaries of a session resumed in the user's project also see the session's system context (memory files, policies) and may restate it. | The summary prompt restricts the summary to the user/assistant exchange; items are bounded and editable. |
+| F11 | Claude Code's own auto-memory may record facts stated in test prompts (it saved a fictional "decision" during a live test). | Live tests use prompts explicitly marked as tests; the polluted entry was removed. |

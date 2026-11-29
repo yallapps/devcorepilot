@@ -61,6 +61,7 @@ fn req(dir: &Path) -> CreateSessionRequest {
         initial_prompt: None,
         cols: Some(100),
         rows: Some(30),
+        include_memory: None,
     }
 }
 
@@ -261,4 +262,64 @@ fn rejects_invalid_requests() {
     r = req(Path::new("."));
     r.provider = "gemini".into();
     assert!(matches!(mgr.create(r), Err(AppError::Validation(_))));
+}
+
+#[test]
+fn statusline_samples_are_recorded_and_ceiling_notifies_once() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.db
+        .with(|c| repo::setting_set(c, "usage.pauseAtPercent", &serde_json::json!(90)))
+        .unwrap();
+    let resets = chrono::Utc::now().timestamp() + 3600;
+    let send = |pct: f64, cost: f64| {
+        mgr.handle_hook(HookMessage {
+            token: String::new(),
+            session: rec.id.clone(),
+            provider: "codex".into(),
+            payload: serde_json::json!({ "devcorepilot": "statusline", "data": {
+                "model": { "id": "claude-opus-5-5", "display_name": "Opus" },
+                "cost": { "total_cost_usd": cost },
+                "rate_limits": { "five_hour": { "used_percentage": pct, "resets_at": resets } }
+            }}),
+        });
+    };
+    send(50.0, 0.1);
+    let status_before = mgr
+        .db
+        .with(|c| repo::session_get(c, &rec.id))
+        .unwrap()
+        .status;
+    assert!(crate::usage::paused_by_ceiling(&mgr.db, chrono::Utc::now().timestamp()).is_none());
+    send(92.0, 0.2);
+    send(95.0, 0.3);
+    let q = mgr
+        .db
+        .with(|c| crate::usage::quota_current(c, chrono::Utc::now().timestamp()))
+        .unwrap();
+    assert_eq!(q.five_hour.unwrap().used_percentage, 95.0);
+    assert!(crate::usage::paused_by_ceiling(&mgr.db, chrono::Utc::now().timestamp()).is_some());
+    let ceiling_notes = sink
+        .notes
+        .lock()
+        .iter()
+        .filter(|(_, b)| b.contains("usage window"))
+        .count();
+    assert_eq!(ceiling_notes, 1, "one notification per window");
+    // Usage data never changes the session status.
+    assert_eq!(
+        mgr.db
+            .with(|c| repo::session_get(c, &rec.id))
+            .unwrap()
+            .status,
+        status_before
+    );
+    let r = mgr.db.with(|c| crate::usage::report(c, 1)).unwrap();
+    assert!((r.total_cost_usd - 0.3).abs() < 1e-9);
+    mgr.stop(&rec.id).unwrap();
 }

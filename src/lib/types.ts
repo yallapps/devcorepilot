@@ -91,6 +91,8 @@ export interface CreateSessionRequest {
   initialPrompt?: string;
   cols?: number;
   rows?: number;
+  /** Offer the AI memory of the project (default yes when AI memory is on). */
+  includeMemory?: boolean;
 }
 
 export interface AgentCapabilities {
@@ -217,11 +219,104 @@ export interface MemoryEntry {
 export interface UsageSummary {
   totalSessions: number;
   runningSessions: number;
-  /** "detached-host": sessions survive Quit. "in-process": they stop with the app. */
-  sessionBackend: "detached-host" | "in-process";
-  backendNote: string | null;
   totalDurationSecs: number;
   byProvider: { provider: ProviderId; sessions: number; durationSecs: number; failed: number }[];
   byDay: { day: string; provider: ProviderId; sessions: number; durationSecs: number }[];
   byProject: { projectId: string | null; projectName: string | null; sessions: number; durationSecs: number }[];
+}
+
+/** A provider quota window, as reported by the provider (measured). */
+export interface QuotaWindow {
+  usedPercentage: number;
+  /** Unix epoch seconds. */
+  resetsAt: number;
+}
+
+export interface QuotaView {
+  fiveHour: QuotaWindow | null;
+  sevenDay: QuotaWindow | null;
+  sampledAt: string | null;
+  sessionId: string | null;
+  source: string;
+  ceiling: number | null;
+  paused: boolean;
+}
+
+export interface CostBucket {
+  key: string;
+  label: string;
+  /** Client-side estimate at list price (Claude status line), never a billed amount. */
+  costUsd: number;
+}
+
+export interface SessionUsage {
+  sessionId: string;
+  name: string;
+  provider: ProviderId;
+  projectName: string | null;
+  model: string | null;
+  costUsd: number;
+  ctxUsedPct: number | null;
+  ctxInputTokens: number | null;
+  ctxSize: number | null;
+  lastSampleAt: string;
+}
+
+export type AiMemoryKind = "decision" | "correction" | "task" | "discovery" | "preference";
+
+export interface AiMemoryItem {
+  kind: AiMemoryKind;
+  text: string;
+  done: boolean;
+}
+
+/** A session summary produced by the provider CLI (opt-in), or a note written by the user. */
+export interface AiMemory {
+  id: string;
+  sessionId: string | null;
+  sessionName: string | null;
+  projectId: string | null;
+  projectName: string | null;
+  cwd: string;
+  provider: ProviderId | null;
+  title: string;
+  summary: string;
+  items: AiMemoryItem[];
+  model: string | null;
+  source: "ai" | "user";
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AiMemoryStatus {
+  enabled: boolean;
+  consentAt: string | null;
+  auto: boolean;
+  inject: boolean;
+  mcp: boolean;
+  count: number;
+  pendingBackfill: number;
+}
+
+export interface MemoryPreview {
+  text: string;
+  count: number;
+}
+
+export interface BackfillProgress {
+  done: number;
+  total: number;
+  failed: number;
+  finished: boolean;
+  stoppedReason: string | null;
+}
+
+export interface UsageReport {
+  totalCostUsd: number;
+  byDay: CostBucket[];
+  byProject: CostBucket[];
+  byModel: CostBucket[];
+  sessions: SessionUsage[];
+  sessionsWithoutData: number;
 }

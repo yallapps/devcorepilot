@@ -2,15 +2,19 @@
 
 pub mod commands;
 pub mod commands_features;
+pub mod commands_memory;
 pub mod db;
 pub mod error;
 pub mod features;
 pub mod git;
 pub mod hooks;
+pub mod mcp;
+pub mod memory;
 pub mod providers;
 pub mod pty;
 pub mod session;
 pub mod state;
+pub mod usage;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -18,7 +22,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
-pub use hooks::run_relay;
+pub use hooks::{run_relay, run_status_relay};
+pub use mcp::run_mcp;
 pub use pty::host::run_host;
 
 fn show_main(app: &tauri::AppHandle) {
@@ -97,6 +102,7 @@ pub fn run() {
             let sink = Arc::new(state::TauriSink {
                 app: app.handle().clone(),
                 db: db.clone(),
+                data_dir: data_dir.clone(),
             });
             let manager = session::SessionManager::new(db.clone(), sink, backend, data_dir.clone());
             {
@@ -252,6 +258,19 @@ pub fn run() {
             commands_features::memory_export,
             commands_features::memory_export_file,
             commands_features::usage_summary,
+            commands_features::usage_report,
+            commands_features::usage_quota,
+            commands_memory::ai_memory_status,
+            commands_memory::ai_memory_set_enabled,
+            commands_memory::ai_memories_list,
+            commands_memory::ai_memory_for_session,
+            commands_memory::ai_memory_update,
+            commands_memory::ai_memory_delete,
+            commands_memory::ai_memory_note,
+            commands_memory::ai_memory_markdown,
+            commands_memory::ai_memory_preview,
+            commands_memory::ai_memory_summarize,
+            commands_memory::ai_memory_backfill,
             commands_features::handoff_draft,
         ])
         .build(tauri::generate_context!())

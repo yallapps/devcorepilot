@@ -1,6 +1,7 @@
 import {
   BarChart3,
   BookText,
+  Brain,
   FolderGit2,
   LayoutDashboard,
   Layers,
@@ -14,6 +15,7 @@ import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { selectSessionsSorted, useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
+import { QuotaBar } from "../QuotaBar";
 import { Button, Kbd, Tooltip } from "../ui";
 
 function NavItem({
@@ -109,6 +111,7 @@ export function Sidebar() {
         <NavItem collapsed={collapsed} icon={<ProviderMark provider="claude-code" size={16} />} label="Claude Code" active={is(route, "provider", (r) => r.name === "provider" && r.id === "claude-code")} onClick={() => navigate({ name: "provider", id: "claude-code" })} count={countBy("claude-code")} />
         <NavItem collapsed={collapsed} icon={<ProviderMark provider="codex" size={16} />} label="Codex" active={is(route, "provider", (r) => r.name === "provider" && r.id === "codex")} onClick={() => navigate({ name: "provider", id: "codex" })} count={countBy("codex")} />
         <NavItem collapsed={collapsed} icon={<BookText />} label="Prompt Library" active={is(route, "prompts")} onClick={() => navigate({ name: "prompts" })} />
+        <NavItem collapsed={collapsed} icon={<Brain />} label="Memory" active={is(route, "memory")} onClick={() => navigate({ name: "memory" })} />
         <NavItem collapsed={collapsed} icon={<BarChart3 />} label="Usage Analytics" active={is(route, "analytics")} onClick={() => navigate({ name: "analytics" })} />
       </nav>
 
@@ -129,6 +132,7 @@ export function Sidebar() {
       )}
 
       <div className={cn("mt-auto flex flex-col gap-0.5 border-t border-border p-2", collapsed && "px-1.5")}>
+        <QuotaBar collapsed={collapsed} />
         <NavItem collapsed={collapsed} icon={<Settings />} label="Settings" active={is(route, "settings")} onClick={() => navigate({ name: "settings" })} />
         <NavItem
           collapsed={collapsed}

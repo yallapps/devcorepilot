@@ -62,7 +62,8 @@ fn main() {
     assert!(relay.is_file(), "build the app first: {}", relay.display());
 
     let dir = tempfile_dir();
-    let db = Arc::new(Database::open(&dir.join("smoke.db")).unwrap());
+    // Same file name as the app, so `devcorepilot mcp-memory --data-dir <dir>` finds it.
+    let db = Arc::new(Database::open(&dir.join("devcorepilot.db")).unwrap());
     if let Ok(extra) = std::env::var("DCP_SMOKE_EXTRA") {
         let cfg = repo::ProviderConfig {
             provider: provider.clone(),
@@ -95,14 +96,15 @@ fn main() {
 
     let rec = mgr
         .create(CreateSessionRequest {
-            provider,
+            provider: provider.clone(),
             project_id: None,
-            cwd: Some(cwd),
+            cwd: Some(cwd.clone()),
             name: Some("smoke".into()),
             worktree_path: None,
             initial_prompt: prompt,
             cols: Some(120),
             rows: Some(40),
+            include_memory: None,
         })
         .expect("launch");
     println!("[launch] session {} pid {:?}", rec.id, rec.pid);
@@ -228,6 +230,119 @@ fn main() {
     if host_mode && let Ok(ui) = RemoteBackend::connect(&dir, "smoke") {
         println!("[host] shutting the host down: {:?}", ui.shutdown(true));
     }
+    // DCP_SMOKE_MEMORY=1 (the operator consents for this run): real summary through the
+    // provider CLI, real MCP server binary, and memory offered to a new session (Lot A.2).
+    if std::env::var_os("DCP_SMOKE_MEMORY").is_some() {
+        db.with(|c| {
+            repo::setting_set(c, "memory.ai.enabled", &serde_json::json!(true))?;
+            repo::setting_set(c, "memory.ai.consentAt", &serde_json::json!("live-smoke"))
+        })
+        .unwrap();
+        let t = Instant::now();
+        match devcorepilot_lib::memory::summarize_session(&db, &dir, &rec.id) {
+            Ok(m) => println!(
+                "[memory] summary in {:.1}s (model {:?})\n[memory] title: {}\n[memory] summary: {}\n[memory] items: {:?}",
+                t.elapsed().as_secs_f32(),
+                m.model,
+                m.title,
+                m.summary,
+                m.items
+            ),
+            Err(e) => println!("[memory] summary failed: {e}"),
+        }
+        // The MCP server binary, spoken to over stdio like an agent does.
+        let mut child = std::process::Command::new(&relay)
+            .args(["mcp-memory", "--data-dir"])
+            .arg(&dir)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("mcp server");
+        {
+            use std::io::{BufRead, Write};
+            let mut stdin = child.stdin.take().unwrap();
+            let mut out = std::io::BufReader::new(child.stdout.take().unwrap());
+            writeln!(stdin, r#"{{"jsonrpc":"2.0","id":1,"method":"initialize","params":{{"protocolVersion":"2025-06-18"}}}}"#).unwrap();
+            writeln!(
+                stdin,
+                r#"{{"jsonrpc":"2.0","method":"notifications/initialized"}}"#
+            )
+            .unwrap();
+            writeln!(stdin, r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"recent_memory","arguments":{{"cwd":{}}}}}}}"#, serde_json::json!(cwd)).unwrap();
+            for _ in 0..2 {
+                let mut line = String::new();
+                out.read_line(&mut line).unwrap();
+                println!(
+                    "[mcp] {}",
+                    line.trim().chars().take(400).collect::<String>()
+                );
+            }
+        }
+        let _ = child.kill();
+        let _ = child.wait();
+        // A new session in the same folder receives the memory in its system prompt.
+        let rec2 = mgr
+            .create(CreateSessionRequest {
+                provider: provider.clone(),
+                project_id: None,
+                cwd: Some(cwd.clone()),
+                name: Some("smoke-memory".into()),
+                worktree_path: None,
+                initial_prompt: Some("Without using any tool: quote the title of the first entry under 'Memory from previous sessions' in your instructions, or reply NONE.".into()),
+                cols: Some(120),
+                rows: Some(40),
+                include_memory: None,
+            })
+            .expect("second session");
+        let (m5, id5) = (mgr.clone(), rec2.id.clone());
+        mgr.attach(&rec2.id, Box::new(move |b| answer_like_xterm(&m5, &id5, b)))
+            .unwrap();
+        let t = Instant::now();
+        while t.elapsed() < Duration::from_secs(120) && mgr.is_running(&rec2.id) {
+            std::thread::sleep(Duration::from_millis(250));
+            let r = db.with(|c| repo::session_get(c, &rec2.id)).unwrap();
+            if r.status == "ready" && r.status_confidence == "measured" && r.last_message.is_some()
+            {
+                println!("[memory] new session answered: {:?}", r.last_message);
+                break;
+            }
+        }
+        let offered = db
+            .with(|c| repo::event_list(c, Some(&rec2.id), 20))
+            .unwrap();
+        println!(
+            "[memory] offered event: {:?}",
+            offered
+                .iter()
+                .find(|e| e.kind == "memory_offered")
+                .map(|e| e.detail.clone())
+        );
+        let _ = mgr.stop(&rec2.id);
+        let t = Instant::now();
+        while mgr.is_running(&rec2.id) && t.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    // Usage and quotas captured through the documented status line JSON (Lot A.3).
+    let now = chrono::Utc::now().timestamp();
+    let usage = db.with(|c| devcorepilot_lib::usage::report(c, 1)).unwrap();
+    let quota = db
+        .with(|c| devcorepilot_lib::usage::quota_current(c, now))
+        .unwrap();
+    for s in &usage.sessions {
+        println!(
+            "[usage] model={:?} cost(client estimate)=${:.4} ctx={:?}% ctx_tokens={:?}/{:?}",
+            s.model, s.cost_usd, s.ctx_used_pct, s.ctx_input_tokens, s.ctx_size
+        );
+    }
+    println!(
+        "[usage] sessions without data: {}",
+        usage.sessions_without_data
+    );
+    println!(
+        "[quota] five_hour={:?} seven_day={:?} sampled_at={:?}",
+        quota.five_hour, quota.seven_day, quota.sampled_at
+    );
     for e in db
         .with(|c| repo::event_list(c, Some(&rec.id), 50))
         .unwrap()

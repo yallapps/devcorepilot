@@ -115,6 +115,12 @@ pub struct LaunchContext<'a> {
     pub extra_args: &'a [String],
     /// First prompt, passed as the documented positional `[prompt]` argument (new sessions only).
     pub initial_prompt: Option<&'a str>,
+    /// Capture usage and quotas through the provider's documented status source (Claude status line).
+    pub capture_usage: bool,
+    /// AI memory offered to a new session (consented, user-reviewable). Never on resume.
+    pub memory_context: Option<String>,
+    /// Expose the local read-only memory MCP server (`devcorepilot mcp-memory`) to the agent.
+    pub memory_mcp: bool,
 }
 
 /// Positional prompt argument. A leading '-' would be parsed as an option, so it is guarded.
@@ -246,4 +252,11 @@ pub fn home_dir() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
+}
+
+/// Executable providing `mcp-memory` (the hook relay executable, i.e. this app or the host copy).
+pub fn memory_mcp_executable(ctx: &LaunchContext) -> Option<PathBuf> {
+    ctx.hook
+        .map(|h| h.relay_executable.clone())
+        .or_else(|| std::env::current_exe().ok())
 }
