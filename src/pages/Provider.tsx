@@ -120,7 +120,7 @@ export function ProviderSetup({ id }: { id: ProviderId }) {
           <Check ok={caps.resume} label="Resume stopped sessions" detail={id === "claude-code" ? "claude --resume <session-id>" : "codex resume <SESSION_ID>"} />
           <Check ok={caps.preassignedSessionId} label="Session id known at launch" detail={caps.preassignedSessionId ? "--session-id <uuid>" : "Captured from the turn-complete notification, or from the session file (best effort)"} />
           <Check ok={caps.preciseStatus} label="Precise status (working / needs input / ready)" detail={caps.preciseStatus ? "Documented hooks injected per session via --settings" : "Only turn completion is reported; other states are estimated"} />
-          <Check ok={caps.permissionRequestEvent} label="Permission request notifications" detail={caps.permissionRequestEvent ? "PermissionRequest / Notification hooks" : "Requires trusted Codex hooks (not installed silently)"} />
+          <Check ok={caps.permissionRequestEvent} label="Permission request notifications" detail={caps.permissionRequestEvent ? "PermissionRequest / Notification hooks" : "Install DevCorePilot's Codex hooks below, then trust them in Codex (/hooks)"} />
         </div>
       </Card>
     </div>

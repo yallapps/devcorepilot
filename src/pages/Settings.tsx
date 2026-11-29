@@ -4,6 +4,7 @@ import { DatabaseBackup, FolderOpen, Moon, Monitor, Sun } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { ProviderSetup } from "./Provider";
 import { Button, Card, Input, Kbd, PageHeader, Select, Switch } from "../components/ui";
+import { CodexHooksSetting } from "../components/CodexHooks";
 import { MemoryConsentDialog } from "../components/memory/MemoryConsent";
 import { api, errorMessage, isTauri } from "../lib/api";
 import type { AiMemoryStatus } from "../lib/types";
@@ -181,7 +182,7 @@ export function SettingsPage() {
         <Section id="agents" title="Agents" description="Executable paths, launch arguments and detected capabilities.">
           <div className="space-y-6">
             <div><div className="mb-2 text-xs font-medium text-fg-muted">Claude Code</div><ProviderSetup id="claude-code" /></div>
-            <div><div className="mb-2 text-xs font-medium text-fg-muted">Codex</div><ProviderSetup id="codex" /></div>
+            <div><div className="mb-2 text-xs font-medium text-fg-muted">Codex</div><ProviderSetup id="codex" /><div className="mt-3"><CodexHooksSetting /></div></div>
           </div>
         </Section>
 

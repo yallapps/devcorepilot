@@ -917,3 +917,43 @@ pub async fn git_merge(
     })
     .await
 }
+
+// ───────────── Codex hooks (opt-in, TD-025) ─────────────
+
+fn codex_home_and_exe() -> AppResult<(PathBuf, PathBuf)> {
+    let home = crate::providers::codex::codex_home()
+        .ok_or_else(|| AppError::NotFound("Codex home folder not found".into()))?;
+    let exe = std::env::current_exe()?;
+    Ok((home, exe))
+}
+
+#[tauri::command]
+pub async fn codex_hooks_status() -> AppResult<crate::codex_hooks::HooksStatus> {
+    blocking(move || {
+        let (home, exe) = codex_home_and_exe()?;
+        Ok(crate::codex_hooks::status(&home, &exe))
+    })
+    .await
+}
+
+/// Adds DevCorePilot's hooks to `~/.codex/hooks.json` after the user asked for it. Codex then
+/// lists them in `/hooks` and runs them only once the user trusts them there.
+#[tauri::command]
+pub async fn codex_hooks_install() -> AppResult<crate::codex_hooks::HooksStatus> {
+    blocking(move || {
+        let (home, exe) = codex_home_and_exe()?;
+        crate::codex_hooks::install(&home, &exe)?;
+        Ok(crate::codex_hooks::status(&home, &exe))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn codex_hooks_uninstall() -> AppResult<crate::codex_hooks::HooksStatus> {
+    blocking(move || {
+        let (home, exe) = codex_home_and_exe()?;
+        crate::codex_hooks::uninstall(&home)?;
+        Ok(crate::codex_hooks::status(&home, &exe))
+    })
+    .await
+}

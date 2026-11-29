@@ -22,7 +22,7 @@ organized — with no account and no cloud backend.
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
 | Git | Branch, status, diff viewer, commit log, safe branch switching, same-folder conflict warning; **worktrees end to end**: start a session on its own branch, review changes file by file, stage and commit after confirmation, merge into the base at the end (confirmed, `--no-ff`, cancelled on conflict), remove the worktree (never forced) |
-| Prompt queue | Queue, reorder, edit; **turn-end delivery** for Claude Code through its documented Stop hook — nothing is typed; otherwise "Type next now" (never typed unattended — TD-021 / TD-023); broadcast and scheduled prompts are delivered at the next turn end |
+| Prompt queue | Queue, reorder, edit; **turn-end delivery** for Claude Code (and Codex with its optional hooks) through the documented Stop hook — nothing is typed; otherwise "Type next now" (never typed unattended — TD-021 / TD-023); broadcast and scheduled prompts are delivered at the next turn end |
 | Organization | Groups and sub-groups, pinning, colors, session templates, Ctrl/⌘+K command palette with full-text search in conversations and memory, export to Markdown / PDF, open in VS Code / Cursor / Windsurf / Zed, queue a prompt in several sessions, scheduled prompts |
 | Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
 | Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
@@ -84,8 +84,8 @@ the UI is driven end to end without touching your real data.
   provider's resume (opt-in); the screen is then the provider's own redraw of the conversation (saved output is
   kept per session, not per run). A host started by an older version with a different protocol keeps its sessions, but
   the new UI cannot attach to them until they end (it says so in Settings).
-- **Codex status is partly estimated.** Codex only reports turn completion through a documented
-  channel; "working" and "needs approval" are not reported without user-trusted Codex hooks. A turn
+- **Codex status is partly estimated** unless you install DevCorePilot's Codex hooks (Settings › Agents › Codex) and
+  trust them in Codex (`/hooks`): without them only turn completion is reported. A turn
   that ends with an API error sends no notification, so the status stays *Working (estimated)*.
 - **Codex session id** is captured from the session file (observed format) or the first turn
   notification; until then a Codex session cannot be resumed from DevCorePilot.

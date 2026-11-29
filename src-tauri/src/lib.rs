@@ -1,5 +1,6 @@
 //! DevCorePilot — The Ultimate AI Coding Workspace (YallApps).
 
+pub mod codex_hooks;
 pub mod commands;
 pub mod commands_discovery;
 pub mod commands_features;
@@ -284,6 +285,9 @@ pub fn run() {
             commands::git_discard,
             commands::git_merge_info,
             commands::git_merge,
+            commands::codex_hooks_status,
+            commands::codex_hooks_install,
+            commands::codex_hooks_uninstall,
             commands_features::prompts_list,
             commands_features::prompt_save,
             commands_features::prompt_delete,

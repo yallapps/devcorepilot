@@ -483,7 +483,7 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             .unwrap()
             .ends_with("manual one")
     );
-    // Subagent stops, other events and other providers never deliver.
+    // Subagent stops, other events and providers without a usable Stop hook never deliver.
     mgr.db
         .with(|c| crate::features::queue_add_auto(c, &rec.id, "later"))
         .unwrap();
@@ -491,9 +491,13 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
         mgr.turn_end_reply(&stop(serde_json::json!({ "agent_id": "a1" }))),
         None
     );
+    let mut other = stop(serde_json::json!({}));
+    other.provider = "other-agent".into();
+    assert_eq!(mgr.turn_end_reply(&other), None);
+    // Codex (hooks installed and trusted by the user) gets the same delivery.
     let mut codex = stop(serde_json::json!({}));
     codex.provider = "codex".into();
-    assert_eq!(mgr.turn_end_reply(&codex), None);
+    assert!(mgr.turn_end_reply(&codex).unwrap().ends_with("later"));
     let events = mgr
         .db
         .with(|c| repo::event_list(c, Some(&rec.id), 20))
@@ -503,7 +507,7 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             .iter()
             .filter(|e| e.kind == "delivered_at_turn_end")
             .count(),
-        2
+        3
     );
 
     // The Stop event that carried a delivery keeps the session Working, without a "done" popup.

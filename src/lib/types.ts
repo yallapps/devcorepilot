@@ -423,3 +423,12 @@ export interface UsageReport {
   sessions: SessionUsage[];
   sessionsWithoutData: number;
 }
+
+/** DevCorePilot's opt-in Codex hooks in ~/.codex/hooks.json (TD-025). */
+export interface CodexHooksStatus {
+  path: string;
+  installed: boolean;
+  outdated: boolean;
+  otherHooks: number;
+  unreadable: boolean;
+}

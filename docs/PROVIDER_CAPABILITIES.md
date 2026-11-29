@@ -55,14 +55,15 @@ depends on a provider must be traceable to a row in this document.
 | Learn session id of a launched session | `notify` payload `thread-id` (after first turn); hook payload `session_id` | Documented |
 | Learn session id before first turn | Rollout file `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, first line `session_meta` with `id`, `cwd`, `cli_version` | **Observed** — best effort, matched on cwd + creation time |
 | Turn complete | `-c 'notify=["<exe>", …]'` → `agent-turn-complete` with `thread-id`, `turn-id`, `cwd`, `last-assistant-message` | Documented |
-| Waiting for approval | `PermissionRequest` hook | Documented, but hooks require trust (see below) |
-| Lifecycle hooks | `hooks.json` / `[hooks]`; events `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Stop`, `SessionEnd`, … | Documented — **non-managed hooks must be trusted by hash via `/hooks`; per-invocation injection unconfirmed** |
+| Waiting for approval | `PermissionRequest` hook (`tool_name`, `tool_input`) | Documented — **used when the user installed DevCorePilot's Codex hooks and trusted them** (TD-025); observed only, never answered |
+| Lifecycle hooks | `$CODEX_HOME/hooks.json`, project `.codex/hooks.json`, `[hooks]` in `config.toml`; events `SessionStart` (`source`), `UserPromptSubmit` (`prompt`), `PermissionRequest`, `Stop` (`stop_hook_active`, `last_assistant_message`), `PostModelRequest` (`token_usage`), `SessionEnd`, …; common fields `session_id`, `cwd`, `hook_event_name`, `model` | Documented — non-managed hooks run only after the user trusts them in `/hooks` (hash). **Verified (codex-cli 0.159, `codex exec`): hooks passed with `-c hooks.<Event>=…` are skipped without trust.** DevCorePilot installs its hooks only on request (TD-025) |
+| Turn-end delivery | `Stop` hook output `{"decision":"block","reason":"…"}` creates a continuation prompt | Documented — used with DevCorePilot's Codex hooks (TD-025); **live check pending the user's trust in `/hooks`** |
 | Token usage | `PostModelRequest` hook `token_usage` (sub-fields not documented); `codex exec --json` `turn.completed.usage` (non-interactive only); OpenTelemetry `turn.token_usage` | Documented — **not used**: hooks need hash trust, exec is non-interactive, OTel needs a collector. Codex sessions are reported as “without usage data” |
 | Rate limits (5h / weekly) | Shown by the TUI `/status`; no documented feed for external programs | **Unsupported** for DevCorePilot |
 
 **Consequences for DevCorePilot (v0.1)**
 - Codex status is **estimated**: process alive + PTY activity → *Working*; `agent-turn-complete` notify → *Ready* (measured); process exit → *Stopped/Failed* (measured). Approval prompts cannot be detected without trusted hooks, so the prompt queue never auto-sends to a Codex session unless its last measured event is a turn completion.
-- Installing DevCorePilot hooks into `~/.codex/hooks.json` is an **opt-in** setting (planned, Phase 3+), never silent.
+- Installing DevCorePilot hooks into `~/.codex/hooks.json` is an **opt-in** setting (Settings › Agents › Codex, TD-025), never silent; the user trusts them in Codex (`/hooks`).
 
 ## Findings from live tests (2026-11-28, Windows 11)
 

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, onSessionUpdated } from "../../lib/api";
 import type { QueueItem, Session } from "../../lib/types";
 import { useApp } from "../../stores/app";
+import { useCodexHooks } from "../CodexHooks";
 import { Button, IconButton, Switch, Textarea, Tooltip } from "../ui";
 
 /**
@@ -15,7 +16,9 @@ export function QueuePanel({ session }: { session: Session }) {
   // Turn-end delivery (TD-023): Claude Code only, through its documented Stop hook.
   const turnEndKey = `queue.auto.${session.id}`;
   const turnEnd = settings[turnEndKey] === true;
-  const canTurnEnd = session.provider === "claude-code";
+  // Codex: only once DevCorePilot's Codex hooks are installed (and trusted by the user in Codex).
+  const [codexHooks] = useCodexHooks(session.provider === "codex");
+  const canTurnEnd = session.provider === "claude-code" || (session.provider === "codex" && Boolean(codexHooks?.installed));
   const [items, setItems] = useState<QueueItem[]>([]);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -79,8 +82,12 @@ export function QueuePanel({ session }: { session: Session }) {
           <Tooltip
             label={
               canTurnEnd
-                ? "When the agent finishes a turn, DevCorePilot hands it the next queued prompt through Claude Code's documented Stop hook — nothing is typed, so no menu can be answered by mistake."
-                : "Not available for this agent: it has no documented turn-end hook DevCorePilot can use."
+                ? session.provider === "codex"
+                  ? "When Codex finishes a turn, DevCorePilot hands it the next queued prompt through Codex's documented Stop hook — nothing is typed. Works once you trusted DevCorePilot's hooks in Codex (/hooks)."
+                  : "When the agent finishes a turn, DevCorePilot hands it the next queued prompt through Claude Code's documented Stop hook — nothing is typed, so no menu can be answered by mistake."
+                : session.provider === "codex"
+                  ? "Install DevCorePilot's Codex hooks in Settings › Agents › Codex (then trust them in Codex with /hooks)."
+                  : "Not available for this agent: it has no documented turn-end hook DevCorePilot can use."
             }
           >
             <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">

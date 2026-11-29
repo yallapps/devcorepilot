@@ -9,6 +9,12 @@
   are typed only when you click **Type next now**.
 
 ### Added
+- **Codex hooks (optional).** *Settings › Agents › Codex › Codex hooks* adds DevCorePilot's hooks to `~/.codex/hooks.json`
+  after a confirmation (your other hooks are kept, a backup is saved; *Remove* takes only ours out). Codex runs them only
+  after **you** trust them in Codex (`/hooks`) — DevCorePilot never does it for you. Then Codex sessions report measured
+  *Needs approval* and *Working* states, their id from the start, their prompts in the activity log, and the queue can
+  deliver prompts at turn end through Codex's documented Stop hook. For Codex sessions not started by DevCorePilot the
+  hooks do nothing.
 - **Worktrees end to end.** *New session › Working tree › New worktree on its own branch* creates `<repo>.worktrees/<branch>`
   from the current branch and starts the agent there. *Review & commit* shows every changed file with its diff (untracked
   files included), stages what you tick and commits only after a confirmation listing the message and the files (your
@@ -67,14 +73,17 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-024 added; migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-025 added; migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 80 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
-  organization, scheduler, real-repository stage / commit / merge / conflict),
-  38 frontend tests,
+- 84 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits),
+  40 frontend tests,
   clippy and rustfmt clean.
+- Codex hooks: installed and removed through the real UI on an isolated Codex home (user hook kept, backup written);
+  the real relay exits silently in ~60 ms outside DevCorePilot; `-c` hook overrides confirmed skipped by Codex without
+  trust. Codex running the hooks after `/hooks` trust: not yet verified live.
 - Worktrees: live via the real UI — session created in a new worktree (Claude Code launched there; its trust dialog for
   the new folder left to the user, finding F16), partial staging, confirmed commit, confirmed discard, `--no-ff` merge,
   conflicting merge aborted with the base unchanged, worktree removed while git kept the unmerged branch.

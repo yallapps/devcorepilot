@@ -15,6 +15,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
 | A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
 | A.6 | Worktrees end to end: new session in its own worktree/branch, Changes review (per-file diff, stage, confirmed commit, confirmed discard), proposed merge at session end (`--no-ff`, aborted on conflict), worktree removal with `branch -d` | ✅ (Windows verified live via the real UI: worktree created, Claude launched in it, review → commit → merge → conflict aborted → removal with unmerged branch kept) |
+| TD-025 | Opt-in Codex hooks (`hooks.json`, user trusts them in `/hooks`): measured approval / working states, session id at start, turn-end delivery for Codex | 🟡 installer, relay and delivery implemented and tested (unit + real UI on an isolated Codex home, relay inert outside DevCorePilot); Codex actually running the hooks needs the user's trust in `/hooks` — live check pending |
 | TD-023 | Turn-end delivery of queued, broadcast and scheduled prompts through the documented Claude Stop hook (local and session host) | ✅ (Windows verified live: FIRST → SECOND → THIRD delivered without keystrokes, through the host and in the real UI) |
 | A.4 | Organization: groups / sub-groups, pin, colors, templates, Ctrl+K palette, FTS5 search (sessions + memory), Markdown / PDF export, open in editor, queue in several sessions, scheduled prompts (queued) | ✅ (Windows verified live via the real UI; unattended typing removed — TD-021) |
 | A.7 | Notifications: optional sound, per-session mute, grouping of bursts, click opens the session | ✅ (Windows: delivery, sound and mute verified live via the toast history; click path verified up to the UI event — the banner did not show on the test machine, so the OS click itself is not live-verified) |
@@ -29,9 +30,9 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | Detection (path, version, credentials presence) | ✅ | ✅ | npm shims resolved to `node script` |
 | Launch in real PTY | ✅ live-tested | ✅ live-tested | |
 | Resume stopped session | ✅ live-tested | 🟡 launches `codex resume <id>`; no event until next turn | |
-| Precise status | ✅ measured via hooks | 🟡 turn-complete measured, rest estimated | F6/F7 in PROVIDER_CAPABILITIES |
+| Precise status | ✅ measured via hooks | 🟡 turn-complete measured; approval / working measured with the opt-in Codex hooks once trusted (TD-025) | F6/F7 in PROVIDER_CAPABILITIES |
 | Notifications | ✅ needs input, turn complete, failures | ✅ turn complete, exits | |
-| Prompt queue | ✅ turn-end delivery via the documented Stop hook (live-tested, also through the host); manual "Type next now" | 🟡 manual only (no usable documented hook) | TD-021, TD-023 |
+| Prompt queue | ✅ turn-end delivery via the documented Stop hook (live-tested, also through the host); manual "Type next now" | 🟡 Stop hook delivery with the opt-in Codex hooks (live check pending); otherwise manual | TD-021, TD-023, TD-025 |
 | Handoff (as initial prompt) | ✅ | ✅ | ≤ 20 000 chars (command-line limit) |
 | Usage & quotas | ✅ live-tested (status line: cost estimate, context, 5h/7d windows) | ⛔ no documented feed without trusted hooks; shown as “without data” | TD-017 |
 | Pause queued prompts at a usage ceiling | ✅ live-tested | n/a | never sends or approves anything |
@@ -42,14 +43,13 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 
 Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
 
-1. Opt-in Codex hooks installer (with trust explanation): approval detection and `PostModelRequest` token usage.
+1. Live check of the Codex hooks once trusted in `/hooks` (approval state, session id, Stop delivery); then `PostModelRequest` token usage (sub-fields undocumented: observe first).
 2. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).
 3. Live verification of Codex resume / fork of outside sessions.
 4. Manual check: clicking a notification banner opens its session (Windows, macOS, Linux).
-5. Codex turn-end delivery once an opt-in trusted-hooks installer exists.
-6. A.8 Secret vault in the OS keychain.
-7. B.5 shells, B.4 Linux validated, B.1 Gemini CLI + OpenCode, then B.2/B.3/B.6/B.7/B.9; B.8 proposal only.
-8. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
+5. A.8 Secret vault in the OS keychain.
+6. B.5 shells, B.4 Linux validated, B.1 Gemini CLI + OpenCode, then B.2/B.3/B.6/B.7/B.9; B.8 proposal only.
+7. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
 
 ## Technical risks
 

@@ -142,16 +142,21 @@ impl AgentProvider for CodexAdapter {
         };
         match event.as_str() {
             "SessionStart" => sig.state = Some(SessionState::Ready),
-            "UserPromptSubmit" | "PostToolUse" => sig.state = Some(SessionState::Working),
+            "UserPromptSubmit" => {
+                sig.state = Some(SessionState::Working);
+                sig.prompt = str_field(p, "prompt").map(str::to_string);
+            }
+            "PostToolUse" => sig.state = Some(SessionState::Working),
             "PermissionRequest" => {
                 sig.state = Some(SessionState::WaitingForInput);
                 sig.message = str_field(p, "tool_name").map(|t| format!("Approval requested: {t}"));
                 sig.notify = Some(NotifyKind::NeedsInput);
             }
             "Stop" => {
+                // The turn-complete notification comes from `notify` (always injected); notifying
+                // here too would announce every turn twice.
                 sig.state = Some(SessionState::Ready);
                 sig.message = str_field(p, "last_assistant_message").map(str::to_string);
-                sig.notify = Some(NotifyKind::TurnComplete);
             }
             _ => {}
         }

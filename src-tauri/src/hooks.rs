@@ -104,15 +104,26 @@ pub fn run_relay(args: &[String]) -> i32 {
             None => read_stdin().and_then(|b| serde_json::from_slice(&b).ok()),
         };
     let Some(payload) = payload else { return 0 };
-    let want_reply = std::env::var(ENV_PROVIDER).ok().as_deref() == Some("claude-code")
+    let provider = std::env::var(ENV_PROVIDER).unwrap_or_default();
+    let want_reply = matches!(provider.as_str(), "claude-code" | "codex")
         && payload.get("hook_event_name").and_then(|v| v.as_str()) == Some("Stop");
     if let Some(reason) = forward(payload, Duration::from_millis(800), want_reply) {
-        let out = serde_json::json!({ "hookSpecificOutput": { "hookEventName": "Stop", "additionalContext": reason } });
         let mut stdout = std::io::stdout();
-        let _ = writeln!(stdout, "{out}");
+        let _ = writeln!(stdout, "{}", stop_output(&provider, &reason));
         let _ = stdout.flush();
     }
     0
+}
+
+/// Documented Stop hook output that makes the agent continue with `text` (TD-023, TD-025):
+/// Claude Code takes `additionalContext`; Codex creates a continuation prompt from
+/// `decision: "block"` + `reason`.
+pub fn stop_output(provider: &str, text: &str) -> serde_json::Value {
+    if provider == "codex" {
+        serde_json::json!({ "decision": "block", "reason": text })
+    } else {
+        serde_json::json!({ "hookSpecificOutput": { "hookEventName": "Stop", "additionalContext": text } })
+    }
 }
 
 fn read_stdin() -> Option<Vec<u8>> {
@@ -280,6 +291,18 @@ fn shell_command(cmd: &str) -> std::process::Command {
 mod tests {
     use super::*;
     use std::sync::mpsc;
+
+    #[test]
+    fn stop_output_uses_each_provider_documented_format() {
+        let c = stop_output("codex", "next");
+        assert_eq!(
+            c,
+            serde_json::json!({ "decision": "block", "reason": "next" })
+        );
+        let a = stop_output("claude-code", "next");
+        assert_eq!(a["hookSpecificOutput"]["additionalContext"], "next");
+        assert_eq!(a["hookSpecificOutput"]["hookEventName"], "Stop");
+    }
 
     #[test]
     fn server_accepts_valid_token_and_rejects_others() {

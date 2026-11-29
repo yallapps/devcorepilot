@@ -678,7 +678,10 @@ impl SessionManager {
     /// of answering a menu the agent shows after the turn (finding F12).
     pub fn turn_end_reply(&self, msg: &HookMessage) -> Option<String> {
         let p = &msg.payload;
-        if msg.provider != ProviderId::ClaudeCode.as_str()
+        // Claude Code (additionalContext) and Codex (decision/reason, only once the user installed
+        // and trusted DevCorePilot's Codex hooks: otherwise Codex never runs this hook).
+        if (msg.provider != ProviderId::ClaudeCode.as_str()
+            && msg.provider != ProviderId::Codex.as_str())
             || p.get("hook_event_name").and_then(|v| v.as_str()) != Some("Stop")
             || p.get("agent_id").is_some()
             || !self.is_running(&msg.session)

@@ -3,6 +3,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
+  CodexHooksStatus,
   Commit,
   MergeInfo,
   MergeOutcome,
@@ -108,6 +109,9 @@ export const api = {
     call<string>("git_worktree_add", { projectId, branch, createBranch, base }),
   gitWorktreeRemove: (projectId: string, path: string, deleteBranch = false) =>
     call<WorktreeRemoved>("git_worktree_remove", { projectId, path, deleteBranch }),
+  codexHooksStatus: () => call<CodexHooksStatus>("codex_hooks_status"),
+  codexHooksInstall: () => call<CodexHooksStatus>("codex_hooks_install"),
+  codexHooksUninstall: () => call<CodexHooksStatus>("codex_hooks_uninstall"),
   gitStage: (projectId: string, paths: string[], staged: boolean, worktree?: string) =>
     call<void>("git_stage", { projectId, worktree, paths, staged }),
   gitCommit: (projectId: string, message: string, worktree?: string) => call<string>("git_commit", { projectId, worktree, message }),
