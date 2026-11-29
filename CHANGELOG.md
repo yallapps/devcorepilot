@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased — branch `feat/competitive-parity`
+## 0.2.0 — 2026-11-29 (preview, Windows)
+
+First public preview. Windows 10 and 11 (x64); macOS and Linux builds come after their validation on real machines.
 
 ### Safety fix
 - **Nothing is typed into an agent's terminal unattended anymore.** A live test showed that, right after a turn,
