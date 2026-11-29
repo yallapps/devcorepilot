@@ -20,9 +20,16 @@ pub struct HookMessage {
     pub session: String,
     pub provider: String,
     pub payload: serde_json::Value,
+    /// The relay waits for one reply line (Claude `Stop`: turn-end delivery, TD-023).
+    #[serde(default)]
+    pub want_reply: bool,
 }
 
-pub type HookHandler = Arc<dyn Fn(HookMessage) + Send + Sync>;
+/// Handles a hook message; the returned text is sent back when the relay asked for a reply.
+pub type HookHandler = Arc<dyn Fn(HookMessage) -> Option<String> + Send + Sync>;
+
+/// How long the relay waits for a turn-end reply before letting the agent stop normally.
+pub const REPLY_TIMEOUT: Duration = Duration::from_secs(4);
 
 pub struct HookServer {
     pub port: u16,
@@ -46,9 +53,18 @@ impl HookServer {
                     let handler = handler.clone();
                     let expected = expected.clone();
                     std::thread::spawn(move || {
+                        let Ok(mut writer) = stream.try_clone() else {
+                            return;
+                        };
                         if let Some(msg) = read_message(stream) {
                             if constant_time_eq(msg.token.as_bytes(), expected.as_bytes()) {
-                                handler(msg);
+                                let want = msg.want_reply;
+                                let reply = handler(msg);
+                                if want {
+                                    let line =
+                                        serde_json::json!({ "block": reply }).to_string() + "\n";
+                                    let _ = writer.write_all(line.as_bytes());
+                                }
                             } else {
                                 log::warn!("hook message rejected: bad token");
                             }
@@ -74,14 +90,27 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// Entry point of `devcorepilot hook-relay [json]`. Always returns exit code 0.
+///
+/// For a Claude Code `Stop` event the relay waits briefly for a reply: when DevCorePilot has a
+/// prompt to deliver at turn end, it prints the documented Stop hook output
+/// `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":…}}` (non-error feedback the
+/// conversation continues with — verified live; shown as "Ran 1 stop hook") — no keystroke involved
+/// (TD-023). Any other event, a timeout or an error prints nothing.
 pub fn run_relay(args: &[String]) -> i32 {
     // Codex notify passes the payload as the last argument; Claude hooks pass it on stdin.
-    let payload = match args.iter().rev().find(|a| a.trim_start().starts_with('{')) {
-        Some(arg) => serde_json::from_str(arg).ok(),
-        None => read_stdin().and_then(|b| serde_json::from_slice(&b).ok()),
-    };
-    if let Some(p) = payload {
-        let _ = forward(p, Duration::from_millis(800));
+    let payload: Option<serde_json::Value> =
+        match args.iter().rev().find(|a| a.trim_start().starts_with('{')) {
+            Some(arg) => serde_json::from_str(arg).ok(),
+            None => read_stdin().and_then(|b| serde_json::from_slice(&b).ok()),
+        };
+    let Some(payload) = payload else { return 0 };
+    let want_reply = std::env::var(ENV_PROVIDER).ok().as_deref() == Some("claude-code")
+        && payload.get("hook_event_name").and_then(|v| v.as_str()) == Some("Stop");
+    if let Some(reason) = forward(payload, Duration::from_millis(800), want_reply) {
+        let out = serde_json::json!({ "hookSpecificOutput": { "hookEventName": "Stop", "additionalContext": reason } });
+        let mut stdout = std::io::stdout();
+        let _ = writeln!(stdout, "{out}");
+        let _ = stdout.flush();
     }
     0
 }
@@ -95,14 +124,20 @@ fn read_stdin() -> Option<Vec<u8>> {
     Some(buf)
 }
 
-/// Send one payload to the hook server named by the environment of the agent process.
-fn forward(payload: serde_json::Value, connect_timeout: Duration) -> Option<()> {
+/// Send one payload to the hook server named by the environment of the agent process. With
+/// `want_reply`, wait for the server's reply line and return the text to deliver, if any.
+fn forward(
+    payload: serde_json::Value,
+    connect_timeout: Duration,
+    want_reply: bool,
+) -> Option<String> {
     let port: u16 = std::env::var(ENV_PORT).ok()?.parse().ok()?;
     let msg = HookMessage {
         token: std::env::var(ENV_TOKEN).ok()?,
         session: std::env::var(ENV_SESSION).ok()?,
         provider: std::env::var(ENV_PROVIDER).unwrap_or_default(),
         payload,
+        want_reply,
     };
     let mut stream = TcpStream::connect_timeout(
         &SocketAddr::from((Ipv4Addr::LOCALHOST, port)),
@@ -115,7 +150,20 @@ fn forward(payload: serde_json::Value, connect_timeout: Duration) -> Option<()> 
     let mut line = serde_json::to_string(&msg).ok()?;
     line.push('\n');
     stream.write_all(line.as_bytes()).ok()?;
-    stream.flush().ok()
+    stream.flush().ok()?;
+    if !want_reply {
+        return None;
+    }
+    stream.set_read_timeout(Some(REPLY_TIMEOUT)).ok()?;
+    let mut reply = String::new();
+    BufReader::new(stream.take(MAX_PAYLOAD))
+        .read_line(&mut reply)
+        .ok()?;
+    let v: serde_json::Value = serde_json::from_str(&reply).ok()?;
+    v.get("block")?
+        .as_str()
+        .map(String::from)
+        .filter(|s| !s.trim().is_empty())
 }
 
 // ───────────── status line relay (Lot A.3) ─────────────
@@ -135,6 +183,7 @@ pub fn run_status_relay(_args: &[String]) -> i32 {
         let _ = forward(
             serde_json::json!({ "devcorepilot": STATUSLINE_KIND, "data": v }),
             Duration::from_millis(300),
+            false,
         );
     }
     let out = match std::env::var(ENV_USER_STATUSLINE)
@@ -238,6 +287,7 @@ mod tests {
         let tx = parking_lot::Mutex::new(tx);
         let server = HookServer::start(Arc::new(move |m: HookMessage| {
             let _ = tx.lock().send(m.session);
+            None
         }))
         .unwrap();
         let send = |token: &str, session: &str| {
@@ -247,6 +297,7 @@ mod tests {
                 session: session.into(),
                 provider: "codex".into(),
                 payload: serde_json::json!({}),
+                want_reply: false,
             };
             s.write_all((serde_json::to_string(&m).unwrap() + "\n").as_bytes())
                 .unwrap();
@@ -263,6 +314,32 @@ mod tests {
         let cmd = if cfg!(windows) { "findstr x" } else { "grep x" };
         let out = run_user_statusline(cmd, b"a\nxyz\n").unwrap();
         assert_eq!(String::from_utf8_lossy(&out).trim(), "xyz");
+    }
+
+    #[test]
+    fn server_replies_when_the_relay_waits_for_turn_end_delivery() {
+        let server = HookServer::start(Arc::new(|m: HookMessage| {
+            (m.payload["hook_event_name"] == "Stop").then(|| "next prompt".to_string())
+        }))
+        .unwrap();
+        let ask = |event: &str| {
+            let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+            let m = HookMessage {
+                token: server.token.clone(),
+                session: "s".into(),
+                provider: "claude-code".into(),
+                payload: serde_json::json!({ "hook_event_name": event }),
+                want_reply: true,
+            };
+            s.write_all((serde_json::to_string(&m).unwrap() + "\n").as_bytes())
+                .unwrap();
+            s.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            let mut line = String::new();
+            BufReader::new(s).read_line(&mut line).unwrap();
+            serde_json::from_str::<serde_json::Value>(&line).unwrap()
+        };
+        assert_eq!(ask("Stop")["block"], "next prompt");
+        assert!(ask("Notification")["block"].is_null());
     }
 
     #[test]

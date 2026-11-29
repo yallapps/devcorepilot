@@ -150,6 +150,8 @@ pub struct QueueItem {
     pub status: String,
     pub created_at: String,
     pub sent_at: Option<String>,
+    /// Delivered at the end of a turn through the documented Claude Stop hook (TD-023).
+    pub auto_deliver: bool,
 }
 
 fn queue_row(r: &Row) -> rusqlite::Result<QueueItem> {
@@ -161,6 +163,7 @@ fn queue_row(r: &Row) -> rusqlite::Result<QueueItem> {
         status: r.get("status")?,
         created_at: r.get("created_at")?,
         sent_at: r.get("sent_at")?,
+        auto_deliver: r.get::<_, i64>("auto_deliver")? != 0,
     })
 }
 
@@ -232,6 +235,34 @@ pub fn queue_reorder(c: &Connection, session_id: &str, ordered: &[String]) -> Ap
     Ok(())
 }
 
+/// Add a prompt flagged for delivery at the end of the agent's turn (TD-023).
+pub fn queue_add_auto(c: &Connection, session_id: &str, body: &str) -> AppResult<QueueItem> {
+    let item = queue_add(c, session_id, body)?;
+    c.execute(
+        "UPDATE prompt_queue_items SET auto_deliver = 1 WHERE id = ?1",
+        [&item.id],
+    )?;
+    Ok(QueueItem {
+        auto_deliver: true,
+        ..item
+    })
+}
+
+/// Next pending prompt that may be delivered at turn end: every pending prompt when the
+/// session's turn-end delivery is on (`all`), otherwise only prompts flagged `auto_deliver`.
+pub fn queue_next_for_turn_end(
+    c: &Connection,
+    session_id: &str,
+    all: bool,
+) -> AppResult<Option<QueueItem>> {
+    Ok(c.query_row(
+        "SELECT * FROM prompt_queue_items WHERE session_id = ?1 AND status = 'pending'
+         AND (?2 = 1 OR auto_deliver = 1) ORDER BY position, created_at LIMIT 1",
+        params![session_id, all as i64],
+        queue_row,
+    )
+    .optional()?)
+}
 pub fn queue_next(c: &Connection, session_id: &str) -> AppResult<Option<QueueItem>> {
     Ok(c.query_row(
         "SELECT * FROM prompt_queue_items WHERE session_id = ?1 AND status = 'pending' ORDER BY position, created_at LIMIT 1",

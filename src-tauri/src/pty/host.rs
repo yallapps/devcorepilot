@@ -86,6 +86,8 @@ struct Host {
     next_conn: AtomicU64,
     /// Running inside another process (tests): never call `process::exit`.
     in_process: bool,
+    /// Hook queries waiting for the UI's reply.
+    replies: Mutex<std::collections::HashMap<u64, std::sync::mpsc::Sender<Option<String>>>>,
 }
 
 /// Entry point of the `pty-host` subcommand. Returns the process exit code.
@@ -156,9 +158,14 @@ pub fn serve(
         data_dir: data_dir.to_path_buf(),
         next_conn: AtomicU64::new(1),
         in_process: ready.is_some(),
+        replies: Mutex::new(std::collections::HashMap::new()),
     });
     {
         let weak = Arc::downgrade(&host);
+        let weak2 = Arc::downgrade(&host);
+        backend.set_hook_responder(Arc::new(move |msg| {
+            weak2.upgrade().and_then(|h| h.ask_client(msg))
+        }));
         backend.set_event_handler(Arc::new(move |ev, _| {
             if let Some(h) = weak.upgrade() {
                 h.dispatch(ev);
@@ -215,6 +222,26 @@ pub fn serve(
 }
 
 impl Host {
+    /// Ask the connected UI what to deliver for a hook waiting for a reply (TD-023). Without a
+    /// UI, or if it does not answer in time, nothing is delivered and the agent stops normally.
+    fn ask_client(&self, message: &crate::hooks::HookMessage) -> Option<String> {
+        let writer = self.slot.lock().conn.as_ref().map(|c| c.writer.clone())?;
+        let qid = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.replies.lock().insert(qid, tx);
+        let q = HookQuery {
+            qid,
+            message: message.clone(),
+        };
+        if write_json(&mut *writer.lock(), HOOK_QUERY, &q).is_err() {
+            self.replies.lock().remove(&qid);
+            return None;
+        }
+        let reply = rx.recv_timeout(Duration::from_secs(3)).ok().flatten();
+        self.replies.lock().remove(&qid);
+        reply
+    }
+
     fn exit(&self) -> ! {
         // Only remove the endpoint if it is still ours.
         if read_endpoint(&self.data_dir).is_some_and(|e| e.pid == std::process::id()) {
@@ -337,6 +364,13 @@ impl Host {
                     };
                     if write_json(&mut *writer.lock(), RESPONSE, &resp).is_err() {
                         break;
+                    }
+                }
+                Ok((HOOK_REPLY, p)) => {
+                    if let Ok(r) = protocol::parse::<HookReply>(&p)
+                        && let Some(tx) = self.replies.lock().remove(&r.qid)
+                    {
+                        let _ = tx.send(r.reply);
                     }
                 }
                 Ok((INPUT, p)) if p.len() >= 36 => {

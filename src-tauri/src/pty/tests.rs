@@ -478,3 +478,40 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
     mgr.stop(&rec.id).unwrap();
     assert!(wait_until(10, || !mgr.is_running(&rec.id)));
 }
+
+#[test]
+fn host_asks_the_ui_for_turn_end_delivery() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let ep = start_host(dir.path());
+    let ui = RemoteBackend::connect_to(&ep, "t").unwrap();
+    let ev = record_events(&*ui);
+    ui.set_hook_responder(Arc::new(|m| {
+        (m.payload["hook_event_name"] == "Stop").then(|| "queued prompt".to_string())
+    }));
+    let hook = ui.hook_endpoint().unwrap();
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", hook.port)).unwrap();
+    let msg = crate::hooks::HookMessage {
+        token: hook.token.clone(),
+        session: id(),
+        provider: "claude-code".into(),
+        payload: serde_json::json!({ "hook_event_name": "Stop" }),
+        want_reply: true,
+    };
+    s.write_all((serde_json::to_string(&msg).unwrap() + "\n").as_bytes())
+        .unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(
+        v["block"], "queued prompt",
+        "the UI's answer travels back through the host"
+    );
+    assert!(wait_until(5, || {
+        ev.lock().iter().any(|(e, _)| {
+            matches!(e,
+        BackendEvent::Hook { message } if message.payload[DELIVERED_KEY] == "queued prompt")
+        })
+    }));
+}

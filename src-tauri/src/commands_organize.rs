@@ -247,8 +247,9 @@ pub struct BroadcastResult {
     message: Option<String>,
 }
 
-/// Add one prompt to the queue of several sessions. Nothing is typed into a terminal: the user
-/// sends each queued prompt (or, later, it is delivered through a documented agent hook).
+/// Add one prompt to the queue of several sessions, flagged for turn-end delivery (Claude Code,
+/// documented Stop hook — TD-023). Nothing is typed into a terminal: otherwise the user
+/// sends each queued prompt from its panel.
 #[tauri::command]
 pub async fn broadcast_prompt(
     state: State<'_, Arc<AppState>>,
@@ -274,7 +275,7 @@ pub async fn broadcast_prompt(
             .into_iter()
             .map(|id| {
                 match st.db.with(|c| {
-                    crate::features::queue_add(c, &id, &text)?;
+                    crate::features::queue_add_auto(c, &id, &text)?;
                     repo::event_insert(
                         c,
                         &id,

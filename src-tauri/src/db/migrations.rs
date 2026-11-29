@@ -5,7 +5,7 @@
 //! - Every migration runs inside a transaction together with its version bump.
 //! - A backup (`VACUUM INTO`) is taken before applying pending migrations on an existing database.
 
-pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4)];
+pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4), (5, V5)];
 
 const V1: &str = r#"
 CREATE TABLE projects (
@@ -238,4 +238,9 @@ INSERT INTO session_fts (session_id, kind, text)
     SELECT session_id, kind, detail FROM session_events
     WHERE detail IS NOT NULL AND kind IN
         ('agent:UserPromptSubmit','agent:Stop','agent:agent-turn-complete','queue_prompt_sent','memory_summary_saved');
+"#;
+
+/// Turn-end delivery (TD-023): queued prompts that may be delivered through the Claude Stop hook.
+const V5: &str = r#"
+ALTER TABLE prompt_queue_items ADD COLUMN auto_deliver INTEGER NOT NULL DEFAULT 0 CHECK (auto_deliver IN (0,1));
 "#;

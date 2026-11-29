@@ -32,6 +32,10 @@ const FLUSH_EVERY: Duration = Duration::from_secs(5);
 pub type OutputFn = Box<dyn Fn(&[u8]) + Send + Sync>;
 /// `(event, replayed)`: `replayed` is true for events that happened while no UI was connected.
 pub type EventHandler = Arc<dyn Fn(BackendEvent, bool) + Send + Sync>;
+/// Decides what to deliver when a hook waits for a reply (Claude `Stop`, TD-023).
+pub type HookResponder = Arc<dyn Fn(&HookMessage) -> Option<String> + Send + Sync>;
+/// Payload key added to a hook message whose turn-end reply delivered a prompt.
+pub const DELIVERED_KEY: &str = "devcorepilot_delivered";
 
 /// Everything needed to start a process in a PTY. The environment is complete (the child does
 /// not inherit the backend's environment), so a long-lived host always uses the UI's current one.
@@ -82,6 +86,8 @@ pub trait PtyBackend: Send + Sync {
     fn kind(&self) -> BackendKind;
     fn hook_endpoint(&self) -> Option<HookEndpoint>;
     fn set_event_handler(&self, handler: EventHandler);
+    /// Who answers hooks that wait for a reply (turn-end delivery).
+    fn set_hook_responder(&self, responder: HookResponder);
     /// Start a process; returns its PID.
     fn spawn(&self, id: &str, spec: SpawnSpec) -> AppResult<Option<u32>>;
     fn write(&self, id: &str, data: &[u8]) -> AppResult<()>;
@@ -167,6 +173,7 @@ struct Pty {
 pub struct LocalBackend {
     sessions: Mutex<HashMap<String, Arc<Pty>>>,
     handler: Mutex<Option<EventHandler>>,
+    responder: Mutex<Option<HookResponder>>,
     hook: Mutex<Option<HookEndpoint>>,
     scrollback_dir: Option<PathBuf>,
     next_sub: AtomicU64,
@@ -182,6 +189,7 @@ impl LocalBackend {
         let me = Arc::new_cyclic(|me| Self {
             sessions: Mutex::new(HashMap::new()),
             handler: Mutex::new(None),
+            responder: Mutex::new(None),
             hook: Mutex::new(None),
             scrollback_dir,
             next_sub: AtomicU64::new(1),
@@ -199,10 +207,21 @@ impl LocalBackend {
     /// Start the loopback hook server; its events are delivered as [`BackendEvent::Hook`].
     pub fn start_hook_server(self: &Arc<Self>, relay_executable: PathBuf) -> std::io::Result<()> {
         let weak = Arc::downgrade(self);
-        let server = HookServer::start(Arc::new(move |msg| {
-            if let Some(me) = weak.upgrade() {
-                me.emit(BackendEvent::Hook { message: msg });
+        let server = HookServer::start(Arc::new(move |mut msg: HookMessage| {
+            let me = weak.upgrade()?;
+            // Turn-end delivery (TD-023): ask the responder first, then report the event with
+            // the delivered text attached so the manager records it consistently.
+            let responder = me.responder.lock().clone();
+            let reply = if msg.want_reply {
+                responder.and_then(|r| r(&msg))
+            } else {
+                None
+            };
+            if let (Some(text), Some(obj)) = (&reply, msg.payload.as_object_mut()) {
+                obj.insert(DELIVERED_KEY.into(), serde_json::json!(text));
             }
+            me.emit(BackendEvent::Hook { message: msg });
+            reply
         }))?;
         *self.hook.lock() = Some(HookEndpoint {
             relay_executable,
@@ -286,6 +305,10 @@ impl PtyBackend for LocalBackend {
 
     fn hook_endpoint(&self) -> Option<HookEndpoint> {
         self.hook.lock().clone()
+    }
+
+    fn set_hook_responder(&self, responder: HookResponder) {
+        *self.responder.lock() = Some(responder);
     }
 
     fn set_event_handler(&self, handler: EventHandler) {

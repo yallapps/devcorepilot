@@ -173,6 +173,7 @@ fn hook_signal_sets_measured_ready_and_stop_is_not_failure() {
         token: String::new(),
         session: rec.id.clone(),
         provider: "codex".into(),
+        want_reply: false,
         payload: serde_json::json!({"type":"agent-turn-complete","thread-id":"title-thread","last-assistant-message":"{\"title\":\"x\"}"}),
     });
     let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
@@ -186,6 +187,7 @@ fn hook_signal_sets_measured_ready_and_stop_is_not_failure() {
         token: String::new(),
         session: rec.id.clone(),
         provider: "codex".into(),
+        want_reply: false,
         payload: serde_json::json!({"type":"agent-turn-complete","thread-id":"thread-42","last-assistant-message":"All done"}),
     });
     let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
@@ -282,6 +284,7 @@ fn statusline_samples_are_recorded_and_ceiling_notifies_once() {
             token: String::new(),
             session: rec.id.clone(),
             provider: "codex".into(),
+            want_reply: false,
             payload: serde_json::json!({ "devcorepilot": "statusline", "data": {
                 "model": { "id": "claude-opus-5-5", "display_name": "Opus" },
                 "cost": { "total_cost_usd": cost },
@@ -426,5 +429,93 @@ fn scheduled_prompts_are_queued_and_never_typed() {
         0,
         "handled once"
     );
+    mgr.stop(&rec.id).unwrap();
+}
+
+#[test]
+fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let stop = |extra: serde_json::Value| {
+        let mut payload =
+            serde_json::json!({ "hook_event_name": "Stop", "last_assistant_message": "done" });
+        for (k, v) in extra.as_object().unwrap() {
+            payload[k] = v.clone();
+        }
+        HookMessage {
+            token: String::new(),
+            session: rec.id.clone(),
+            provider: "claude-code".into(),
+            payload,
+            want_reply: true,
+        }
+    };
+    // Nothing queued, or only a manual (unflagged) prompt: Claude stops normally.
+    assert_eq!(mgr.turn_end_reply(&stop(serde_json::json!({}))), None);
+    mgr.db
+        .with(|c| crate::features::queue_add(c, &rec.id, "manual one"))
+        .unwrap();
+    assert_eq!(mgr.turn_end_reply(&stop(serde_json::json!({}))), None);
+    // A flagged prompt (broadcast / scheduled) is delivered, once.
+    mgr.db
+        .with(|c| crate::features::queue_add_auto(c, &rec.id, "flagged one"))
+        .unwrap();
+    let reply = mgr.turn_end_reply(&stop(serde_json::json!({}))).unwrap();
+    assert!(reply.ends_with("flagged one"));
+    assert_eq!(mgr.turn_end_reply(&stop(serde_json::json!({}))), None);
+    // With turn-end delivery on for the session, any pending prompt goes.
+    mgr.db
+        .with(|c| {
+            repo::setting_set(
+                c,
+                &format!("queue.auto.{}", rec.id),
+                &serde_json::json!(true),
+            )
+        })
+        .unwrap();
+    assert!(
+        mgr.turn_end_reply(&stop(serde_json::json!({})))
+            .unwrap()
+            .ends_with("manual one")
+    );
+    // Subagent stops, other events and other providers never deliver.
+    mgr.db
+        .with(|c| crate::features::queue_add_auto(c, &rec.id, "later"))
+        .unwrap();
+    assert_eq!(
+        mgr.turn_end_reply(&stop(serde_json::json!({ "agent_id": "a1" }))),
+        None
+    );
+    let mut codex = stop(serde_json::json!({}));
+    codex.provider = "codex".into();
+    assert_eq!(mgr.turn_end_reply(&codex), None);
+    let events = mgr
+        .db
+        .with(|c| repo::event_list(c, Some(&rec.id), 20))
+        .unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .filter(|e| e.kind == "delivered_at_turn_end")
+            .count(),
+        2
+    );
+
+    // The Stop event that carried a delivery keeps the session Working, without a "done" popup.
+    let notes_before = sink.notes.lock().len();
+    let mut delivered = stop(serde_json::json!({}));
+    delivered.payload[crate::pty::DELIVERED_KEY] = serde_json::json!("later");
+    mgr.handle_hook(delivered);
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.status_confidence.as_str()),
+        ("working", "measured")
+    );
+    assert_eq!(sink.notes.lock().len(), notes_before);
     mgr.stop(&rec.id).unwrap();
 }

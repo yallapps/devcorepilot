@@ -188,8 +188,8 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
           })}
         </div>
         <p className="text-[11px] text-fg-subtle">
-          The prompt is added to each session's queue — nothing is typed into a terminal by itself. Agents can show their own menus after a turn without telling
-          DevCorePilot, so you send each queued prompt from its panel when you can see the screen.
+          The prompt is added to each session's queue, marked for turn-end delivery: a Claude Code agent receives it when it finishes its current turn,
+          through its documented Stop hook (nothing is typed). Idle agents and Codex sessions keep it in the queue until you send it from their panel.
         </p>
       </div>
     </Dialog>
@@ -238,7 +238,7 @@ export function ScheduleDialog({ session, onClose }: { session: Session; onClose
           </Button>
         </div>
         <p className="text-[11px] text-fg-subtle">
-          At the chosen time (while DevCorePilot runs) the prompt is added to this session's queue and you get a notification. It is never typed into the terminal by itself.
+          At the chosen time (while DevCorePilot runs) the prompt is added to this session's queue, marked for turn-end delivery, and you get a notification. It is never typed into the terminal by itself.
         </p>
         <div className="rounded-md border border-border">
           {items.length === 0 && <div className="p-3 text-fg-subtle">Nothing scheduled.</div>}

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, Read, Write};
 
 /// Bumped on any incompatible change. A host with another version is replaced when idle.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const MAX_FRAME: usize = 16 * 1024 * 1024;
 
 // client → host
@@ -17,12 +17,16 @@ pub const HELLO: u8 = 1;
 pub const REQUEST: u8 = 2;
 /// `[session id: 36 ascii bytes][data]`
 pub const INPUT: u8 = 3;
+/// Reply to a `HOOK_QUERY` (JSON [`HookReply`]).
+pub const HOOK_REPLY: u8 = 4;
 // host → client
 pub const HELLO_OK: u8 = 10;
 pub const RESPONSE: u8 = 11;
 /// `[subscription: u64 LE][data]`
 pub const OUTPUT: u8 = 12;
 pub const EVENT: u8 = 13;
+/// A hook waits for a reply (Claude `Stop`, TD-023): the UI decides (JSON [`HookQuery`]).
+pub const HOOK_QUERY: u8 = 14;
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +114,18 @@ pub struct Response {
 pub struct EventFrame {
     pub event: BackendEvent,
     pub replayed: bool,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookQuery {
+    pub qid: u64,
+    pub message: crate::hooks::HookMessage,
+}
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HookReply {
+    pub qid: u64,
+    pub reply: Option<String>,
 }
 
 pub fn write_frame(w: &mut impl Write, kind: u8, payload: &[u8]) -> io::Result<()> {

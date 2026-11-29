@@ -108,6 +108,18 @@ fn main() {
         })
         .expect("launch");
     println!("[launch] session {} pid {:?}", rec.id, rec.pid);
+    // DCP_SMOKE_QUEUE=1: a prompt flagged for turn-end delivery (TD-023). At the first `Stop`,
+    // the hook relay answers {"decision":"block","reason":…} and Claude continues — no keystroke.
+    if let Ok(q) = std::env::var("DCP_SMOKE_QUEUE") {
+        let body = if q == "1" {
+            "Automated DevCorePilot test: reply with exactly SECOND."
+        } else {
+            q.as_str()
+        };
+        db.with(|c| devcorepilot_lib::features::queue_add_auto(c, &rec.id, body))
+            .unwrap();
+        println!("[queue] flagged prompt queued for turn-end delivery");
+    }
 
     let screen = Arc::new(Mutex::new(Vec::<u8>::new()));
     let (m2, id2, s2) = (mgr.clone(), rec.id.clone(), screen.clone());
@@ -131,7 +143,11 @@ fn main() {
             break;
         }
     }
-    if let (Some(ui1), true) = (&remote, turn_done) {
+    if let (Some(ui1), true, false) = (
+        &remote,
+        turn_done,
+        std::env::var_os("DCP_SMOKE_QUEUE").is_some(),
+    ) {
         // Persistent mode: start a second turn, then quit the "UI" while the agent works.
         println!("[host] sending a second prompt, then disconnecting the UI…");
         mgr.submit_prompt(&rec.id, "Reply with exactly SECOND")

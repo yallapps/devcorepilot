@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage, onSessionUpdated } from "../../lib/api";
 import type { QueueItem, Session } from "../../lib/types";
 import { useApp } from "../../stores/app";
-import { Button, IconButton, Textarea, Tooltip } from "../ui";
+import { Button, IconButton, Switch, Textarea, Tooltip } from "../ui";
 
 /**
  * Prompt queue. A queued prompt is typed into the terminal only when the user clicks "Type next
@@ -11,7 +11,11 @@ import { Button, IconButton, Textarea, Tooltip } from "../ui";
  * focus, since Claude Code can show its own menus after a turn without any documented event.
  */
 export function QueuePanel({ session }: { session: Session }) {
-  const { toast } = useApp();
+  const { toast, settings, setSetting } = useApp();
+  // Turn-end delivery (TD-023): Claude Code only, through its documented Stop hook.
+  const turnEndKey = `queue.auto.${session.id}`;
+  const turnEnd = settings[turnEndKey] === true;
+  const canTurnEnd = session.provider === "claude-code";
   const [items, setItems] = useState<QueueItem[]>([]);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -74,6 +78,18 @@ export function QueuePanel({ session }: { session: Session }) {
         <div className="ml-auto flex items-center gap-2">
           <Tooltip
             label={
+              canTurnEnd
+                ? "When the agent finishes a turn, DevCorePilot hands it the next queued prompt through Claude Code's documented Stop hook — nothing is typed, so no menu can be answered by mistake."
+                : "Not available for this agent: it has no documented turn-end hook DevCorePilot can use."
+            }
+          >
+            <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+              Deliver at turn end
+              <Switch checked={canTurnEnd && turnEnd} disabled={!canTurnEnd} onCheckedChange={(v) => void setSetting(turnEndKey, v)} />
+            </label>
+          </Tooltip>
+          <Tooltip
+            label={
               canSend
                 ? "Types the next prompt into the terminal and presses Enter. Check the screen first: if the agent shows a menu, Enter would answer it."
                 : "Available when the agent reports a measured Ready state"
@@ -89,7 +105,11 @@ export function QueuePanel({ session }: { session: Session }) {
       </div>
       {pending.length > 0 && (
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-fg-subtle">
-          Queued prompts are never typed by themselves: an agent can show its own menus after a turn without telling DevCorePilot.
+          {canTurnEnd
+            ? turnEnd
+              ? "Delivered one by one at the end of each turn (Stop hook). Nothing is typed into the terminal."
+              : "Prompts marked “turn end” are delivered when the agent finishes a turn; the others wait for “Type next now” or the switch above."
+            : "Queued prompts are never typed by themselves: an agent can show its own menus after a turn without telling DevCorePilot."}
         </div>
       )}
       {paused && (
@@ -134,6 +154,9 @@ export function QueuePanel({ session }: { session: Session }) {
                 </div>
               ) : (
                 <div className={`selectable line-clamp-3 flex-1 whitespace-pre-wrap text-xs ${it.status === "sent" ? "text-fg-subtle line-through decoration-fg-subtle/40" : "text-fg"}`}>
+                  {it.autoDeliver && it.status === "pending" && canTurnEnd && (
+                    <span className="mr-1.5 rounded border border-accent/40 px-1 py-px text-[10px] text-accent">turn end</span>
+                  )}
                   {it.body}
                 </div>
               )}

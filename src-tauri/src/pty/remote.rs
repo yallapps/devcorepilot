@@ -4,7 +4,8 @@
 use super::host::{EndpointFile, read_endpoint};
 use super::protocol::{self, *};
 use super::{
-    BackendEvent, BackendKind, EventHandler, LiveSession, OutputFn, PtyBackend, SpawnSpec,
+    BackendEvent, BackendKind, EventHandler, HookResponder, LiveSession, OutputFn, PtyBackend,
+    SpawnSpec,
 };
 use crate::error::{AppError, AppResult};
 use crate::providers::HookEndpoint;
@@ -20,7 +21,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct RemoteBackend {
-    writer: Mutex<TcpStream>,
+    writer: Arc<Mutex<TcpStream>>,
+    responder: Arc<Mutex<Option<HookResponder>>>,
     pending: Arc<Mutex<HashMap<u64, mpsc::Sender<Response>>>>,
     subs: Arc<Mutex<HashMap<u64, OutputFn>>>,
     next_id: AtomicU64,
@@ -106,7 +108,8 @@ impl RemoteBackend {
             token: h.token.clone(),
         });
         let me = Arc::new(Self {
-            writer: Mutex::new(w),
+            writer: Arc::new(Mutex::new(w)),
+            responder: Arc::default(),
             pending: Arc::default(),
             subs: Arc::default(),
             next_id: AtomicU64::new(1),
@@ -191,6 +194,8 @@ impl RemoteBackend {
 
     fn start_reader(self: &Arc<Self>, mut reader: TcpStream) {
         let pending = self.pending.clone();
+        let responder = self.responder.clone();
+        let writer = self.writer.clone();
         let subs = self.subs.clone();
         let alive = self.alive.clone();
         let closing = self.closing.clone();
@@ -230,6 +235,21 @@ impl RemoteBackend {
                             let sub = u64::from_le_bytes(p[..8].try_into().expect("8 bytes"));
                             if let Some(f) = subs.lock().get(&sub) {
                                 f(&p[8..]);
+                            }
+                        }
+                        Ok((HOOK_QUERY, p)) => {
+                            // Answered on its own thread: the responder may use the database.
+                            if let Ok(q) = protocol::parse::<HookQuery>(&p) {
+                                let (responder, writer) = (responder.clone(), writer.clone());
+                                std::thread::spawn(move || {
+                                    let r = responder.lock().clone();
+                                    let reply = r.and_then(|r| r(&q.message));
+                                    let _ = write_json(
+                                        &mut *writer.lock(),
+                                        HOOK_REPLY,
+                                        &HookReply { qid: q.qid, reply },
+                                    );
+                                });
                             }
                         }
                         Ok((EVENT, p)) => {
@@ -300,6 +320,10 @@ impl PtyBackend for RemoteBackend {
 
     fn hook_endpoint(&self) -> Option<HookEndpoint> {
         self.hook.clone()
+    }
+
+    fn set_hook_responder(&self, responder: HookResponder) {
+        *self.responder.lock() = Some(responder);
     }
 
     fn set_event_handler(&self, handler: EventHandler) {

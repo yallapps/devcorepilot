@@ -417,7 +417,7 @@ pub fn run_due(mgr: &SessionManager, db: &crate::db::Database, now: DateTime<Utc
     for p in due {
         let ok = db
             .with(|c| {
-                crate::features::queue_add(c, &p.session_id, &p.body)?;
+                crate::features::queue_add_auto(c, &p.session_id, &p.body)?;
                 repo::event_insert(
                     c,
                     &p.session_id,

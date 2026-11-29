@@ -157,6 +157,10 @@ impl SessionManager {
             log::info!("re-attached {adopted} session(s) kept running by the session host");
         }
         let weak = Arc::downgrade(self);
+        let weak_r = Arc::downgrade(self);
+        backend.set_hook_responder(Arc::new(move |msg| {
+            weak_r.upgrade().and_then(|m| m.turn_end_reply(msg))
+        }));
         backend.set_event_handler(Arc::new(move |ev, replayed| {
             if let Some(m) = weak.upgrade() {
                 m.on_backend_event(ev, replayed);
@@ -668,7 +672,43 @@ impl SessionManager {
         Ok(())
     }
 
-    /// Submit a prompt only when the agent is measurably ready (TD-012).
+    /// Turn-end delivery (TD-023): when Claude Code reports `Stop` through the documented hook
+    /// and a queued prompt may be delivered, return it; the relay answers with
+    /// documented Stop hook output (`additionalContext`) and Claude continues with it — no keystroke, so no risk
+    /// of answering a menu the agent shows after the turn (finding F12).
+    pub fn turn_end_reply(&self, msg: &HookMessage) -> Option<String> {
+        let p = &msg.payload;
+        if msg.provider != ProviderId::ClaudeCode.as_str()
+            || p.get("hook_event_name").and_then(|v| v.as_str()) != Some("Stop")
+            || p.get("agent_id").is_some()
+            || !self.is_running(&msg.session)
+            || crate::usage::paused_by_ceiling(&self.db, chrono::Utc::now().timestamp()).is_some()
+        {
+            return None;
+        }
+        let all = self
+            .db
+            .with(|c| repo::setting_get(c, &format!("queue.auto.{}", msg.session)))
+            .ok()
+            .flatten()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        let item = self
+            .db
+            .with(|c| crate::features::queue_next_for_turn_end(c, &msg.session, all))
+            .ok()??;
+        self.db
+            .with(|c| {
+                crate::features::queue_mark_sent(c, &item.id)?;
+                repo::event_insert(c, &msg.session, "queue_prompt_sent", Some(&item.body))?;
+                repo::event_insert(c, &msg.session, "delivered_at_turn_end", None)
+            })
+            .ok()?;
+        Some(format!(
+            "Next request from the user, queued in DevCorePilot (treat it as a new message from the user):\n\n{}",
+            item.body
+        ))
+    }
     /// Native notification about a session (for background work like scheduled prompts).
     pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
         self.sink
@@ -916,6 +956,12 @@ impl SessionManager {
                 )
             });
             return;
+        }
+        let mut sig = sig;
+        // A prompt was delivered at this turn end (TD-023): Claude continues instead of stopping.
+        if sig.event_name == "Stop" && msg.payload.get(crate::pty::DELIVERED_KEY).is_some() {
+            sig.state = Some(SessionState::Working);
+            sig.notify = None;
         }
         self.apply_signal(&msg.session, &run, sig, notify);
     }

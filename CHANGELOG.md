@@ -6,9 +6,13 @@
 - **Nothing is typed into an agent's terminal unattended anymore.** A live test showed that, right after a turn,
   Claude Code can display its own menu with no documented event; an auto-sent prompt's Enter confirmed its default
   choice. Queue auto-send is removed; broadcast and scheduled prompts are added to the session queue; queued prompts
-  are typed only when you click **Type next now**. Turn-end delivery through the documented Stop hook is planned.
+  are typed only when you click **Type next now**.
 
 ### Added
+- **Turn-end delivery (Claude Code).** When an agent finishes a turn, DevCorePilot hands it the next queued prompt
+  through Claude Code's documented Stop hook (`additionalContext`) — no keystroke, so nothing can answer a menu by
+  mistake. Per-session *Deliver at turn end* switch in the queue; broadcast and scheduled prompts are flagged for it.
+  Works through the session host (IPC protocol v2 asks the connected UI). Codex: manual only.
 - **Organization.** Groups and sub-groups (rename, nest, delete without losing sessions), pinning (shown first),
   colors, session templates (save from a session, start from one in New session), **Ctrl/⌘+K** command palette
   (actions, sessions, full-text search in conversations — prompts and agent replies from documented events — and in
@@ -56,14 +60,16 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-022 added. Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-023 added; migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 76 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+- 79 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
   organization, scheduler),
-  29 frontend tests,
+  31 frontend tests,
   clippy and rustfmt clean.
+- Turn-end delivery: live with Claude Code — locally and through the real session host (live_smoke `DCP_SMOKE_QUEUE`),
+  and in the real UI: FIRST, then the queued SECOND and the broadcast THIRD delivered by the Stop hook.
 - Organization: live via the real UI — groups and sub-groups, color and pin shown, Ctrl+K found a word from a real
   prompt, export written to a file, template saved; broadcast now only queues (verified: nothing typed).
 - Notifications: live toasts read back from the Windows notification history (session title, sound enabled), a muted

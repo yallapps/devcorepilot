@@ -259,6 +259,8 @@ export interface QueueItem {
   status: "pending" | "sent" | "cancelled";
   createdAt: string;
   sentAt: string | null;
+  /** Delivered at the end of a turn through the documented Claude Stop hook (TD-023). */
+  autoDeliver: boolean;
 }
 
 export type MemoryKind = "architecture" | "convention" | "decision" | "dependency" | "issue" | "instruction";
