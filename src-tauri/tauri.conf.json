@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "DevCorePilot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.yallapps.devcorepilot",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -30,7 +30,14 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "msi", "dmg", "app", "appimage", "deb"],
+    "targets": [
+      "nsis",
+      "msi",
+      "dmg",
+      "app",
+      "appimage",
+      "deb"
+    ],
     "publisher": "YallApps",
     "category": "DeveloperTool",
     "shortDescription": "The Ultimate AI Coding Workspace",
@@ -45,10 +52,27 @@
       "icons/icon.ico"
     ],
     "linux": {
-      "deb": { "depends": ["git"] }
+      "deb": {
+        "depends": [
+          "git"
+        ]
+      }
     },
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDJCMDREMEM4QUVCQjYxNDYKUldSR1lidXV5TkFFSzRFQldZbytJT1NnZ1YxRDVENGtrTVZ4a1g3UHFPQ2YyYmNSWklmMGhvL04K",
+      "endpoints": [
+        "https://github.com/yallapps/devcorepilot/releases/latest/download/latest.json"
+      ],
+      "requireSignedVersion": true,
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

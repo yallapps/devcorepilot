@@ -15,7 +15,8 @@ system and the steps to reproduce.
 |---|---|
 | Never approves an agent's permission or trust dialog for you | No code path answers them. Launch options that make an agent approve actions on its own (`--dangerously-*`, `--permission-mode bypassPermissions`, `--yolo`, `-a never`, `--full-auto`, `danger-full-access`, `approval_policy=never`, Gemini `-y`, in any spelling) are refused when saved **and again at every launch**. The OpenCode plugin never uses the permission hook. |
 | Never types into an agent unattended | Queued prompts are delivered through documented turn-end hooks, never as keystrokes (TD-021 / TD-023). |
-| Local first, nothing sent out | No account, no telemetry. Every server binds `127.0.0.1` only. Network traffic comes only from the agents you start. |
+| Local first, nothing sent out | No account, no telemetry. Every server binds `127.0.0.1` only. Network traffic comes only from the agents you start, and from the update check if you turn it on (it contacts github.com; off until you agree). |
+| Signed updates | An update is installed only if its signature matches the project's public key and the signed version matches the announced one (no forced downgrade); it installs only when you click "Restart to update", never while an agent is working. |
 | Secrets never in clear | Values live only in the OS keychain (Credential Manager / Keychain / Secret Service). They are passed to the processes you start and never written to the database, the logs, the activity history or the screen. |
 | Your own configuration is not modified | Hooks and plugins are given to each session through documented per-invocation options; the only file DevCorePilot can edit outside its folder is Codex's `hooks.json`, on your explicit request (backed up, other hooks kept). |
 

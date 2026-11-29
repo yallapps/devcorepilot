@@ -1,4 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { UpdatesSetting } from "../components/UpdateBanner";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DatabaseBackup, FolderOpen, Moon, Monitor, Sun } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
@@ -306,6 +307,10 @@ export function SettingsPage() {
               </div>
             ))}
           </Card>
+        </Section>
+
+        <Section id="updates" title={t("updates.sectionTitle")} description={t("updates.sectionDescription")}>
+          <UpdatesSetting />
         </Section>
 
         <Section id="about" title={t("settings.about.title")}>

@@ -4,11 +4,12 @@ import layout from "./locales/layout";
 import pages from "./locales/pages";
 import sessions from "./locales/sessions";
 import settings from "./locales/settings";
+import updates from "./locales/updates";
 import { resolveLang, translate } from "./index";
 
 describe("i18n", () => {
   it("every English message has a French translation (and nothing extra)", () => {
-    for (const area of [common, layout, pages, sessions, settings]) {
+    for (const area of [common, layout, pages, sessions, settings, updates]) {
       expect(Object.keys(area.fr).sort()).toEqual(Object.keys(area.en).sort());
       for (const [k, v] of Object.entries(area.fr)) {
         expect(typeof v === "function" || (typeof v === "string" && v.trim().length > 0), k).toBe(true);
@@ -18,7 +19,7 @@ describe("i18n", () => {
 
   it("keeps placeholders in both languages", () => {
     const names = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(",");
-    for (const area of [common, layout, pages, sessions, settings]) {
+    for (const area of [common, layout, pages, sessions, settings, updates]) {
       for (const [k, en] of Object.entries(area.en)) {
         const fr = (area.fr as Record<string, unknown>)[k];
         if (typeof en === "string" && typeof fr === "string") expect(names(fr), k).toBe(names(en));

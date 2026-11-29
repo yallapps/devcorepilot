@@ -18,6 +18,10 @@
   only for http(s); SQLite upgraded (RUSTSEC-2026-0459).
 
 ### Added
+- **Signed automatic updates.** DevCorePilot can keep itself up to date from its GitHub releases: it asks once
+  before checking github.com (Settings › Updates), downloads a new version in the background and installs it only
+  when you click *Restart to update* — never while an agent is working. Sessions keep running during the update.
+  Packages are signed by YallApps and verified, including their version.
 - **Français.** The whole interface is available in English and French (Settings › Appearance › Language: system,
   English or Français), applied immediately; native notifications and the tray menu follow, and dates use the
   chosen language. Messages coming from the Rust core (errors) stay in English for now.
@@ -100,13 +104,13 @@
 - Released as free software under GPL-3.0-only (`LICENSE`).
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-030 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-031 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 101 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+- 102 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
   organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value, real cmd / sh terminal sessions, Gemini CLI / OpenCode launch and event mapping, the real OpenCode plugin run under Node, per-session hook tokens, refused launch options, cmd.exe fallback),
-  49 frontend tests (including translation completeness),
+  52 frontend tests (including translation completeness and the update banner),
   clippy and rustfmt clean.
 - Terminals: live via the real UI on Windows — PowerShell, cmd, WSL and Git Bash started in the project folder; a
   PowerShell session kept its state across quit (keep running) → relaunch, re-attached through the session host.

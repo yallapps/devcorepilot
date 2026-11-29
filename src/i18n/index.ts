@@ -15,13 +15,14 @@ import layout from "./locales/layout";
 import pages from "./locales/pages";
 import sessions from "./locales/sessions";
 import settings from "./locales/settings";
+import updates from "./locales/updates";
 
 export type Lang = "en" | "fr";
 export type LangSetting = Lang | "system";
 import type { Dict, Vars } from "./define";
 export type { Vars } from "./define";
 
-const all = [common, layout, pages, sessions, settings] as const;
+const all = [common, layout, pages, sessions, settings, updates] as const;
 type Keys<T> = T extends { en: infer E } ? keyof E : never;
 export type MessageKey = Keys<(typeof all)[number]> & string;
 

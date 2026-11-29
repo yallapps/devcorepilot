@@ -1,6 +1,6 @@
 [package]
 name = "devcorepilot"
-version = "0.1.0"
+version = "0.2.0"
 description = "DevCorePilot — The Ultimate AI Coding Workspace"
 authors = ["YallApps"]
 edition = "2024"
@@ -37,6 +37,8 @@ sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 tauri-plugin-autostart = "2"
 tauri-plugin-single-instance = "2"
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [dev-dependencies]
 tempfile = "3"

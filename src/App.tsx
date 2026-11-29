@@ -22,6 +22,7 @@ import { WelcomePage } from "./pages/Welcome";
 import { WorkspacePage } from "./pages/Workspace";
 import { useT } from "./i18n";
 import { LanguageSync } from "./i18n/LanguageSync";
+import { UpdateBanner } from "./components/UpdateBanner";
 import { useApp } from "./stores/app";
 
 function Toaster() {
@@ -250,6 +251,7 @@ export default function App() {
       <Toaster />
       {/* Mounted once settings are loaded: document language + native texts (B.9). */}
       <LanguageSync />
+      <UpdateBanner />
     </TooltipProvider>
   );
 }

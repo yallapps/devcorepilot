@@ -1,39 +1,74 @@
-# Release, signing & notarization
+# Release, signing & updates
 
-Releases are built by `.github/workflows/release.yml` on tag push (`v*`), producing a **draft**
-GitHub release with:
+Releases are built by `.github/workflows/release.yml` when a tag `v*` is pushed. It produces a
+**draft** GitHub release on `yallapps/devcorepilot` with:
 
-| Platform | Artifacts |
+| File | Purpose |
 |---|---|
-| Windows x64 | NSIS installer (`.exe`), MSI |
-| macOS Apple Silicon | `.dmg`, `.app` (aarch64) |
-| macOS Intel | `.dmg`, `.app` (x86_64) |
-| Linux x64 | AppImage, `.deb` |
+| `DevCorePilot_X.Y.Z_x64-setup.exe` | Windows installer (NSIS, per user, no administrator rights) |
+| `DevCorePilot_X.Y.Z_x64-setup.exe.sig` | Update signature of the installer |
+| `latest.json` | Update manifest read by installed apps (points to the NSIS installer) |
+| `SHA256SUMS.txt` | Checksums |
+
+Only Windows is built for now. macOS and Linux come back once validated on real machines
+(roadmap B.4); the previous matrix is in the git history.
 
 ## Steps
 
-1. Bump the version in `package.json`, `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`.
-2. Update `CHANGELOG.md`.
-3. `git tag vX.Y.Z && git push --tags`.
-4. Review the draft release, test installers on each OS, then publish.
+1. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
+2. Move the `Unreleased` section of `CHANGELOG.md` under the new version.
+3. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+4. Wait for the Release workflow, download the installer from the draft, check it against
+   `SHA256SUMS.txt`, install it on a clean profile and run a session.
+5. Publish the draft. Installed apps see the update from then on: they read
+   `releases/latest/download/latest.json`, and GitHub's "latest" never points to a draft or a
+   pre-release.
 
-## Code signing (required for production)
+## Update signature (required)
 
-### Windows
-Unsigned installers trigger SmartScreen warnings. Options:
-- An OV/EV code-signing certificate, configured through `bundle.windows.certificateThumbprint`
-  (local signing) or a `signCommand` (e.g. Azure Trusted Signing / a cloud HSM) in `tauri.conf.json`.
+Updates are installed only if their signature matches the public key in `tauri.conf.json`
+(`plugins.updater.pubkey`), and `requireSignedVersion` makes the app refuse a package whose signed
+version differs from the version announced by `latest.json` (no forced downgrade to an old signed
+build). Verified locally on 2026-11-29: a real 0.2.0 → 0.2.1 update, and a refused 0.2.2
+announcement pointing to the 0.2.1 package.
 
-### macOS
-Unsigned apps are blocked by Gatekeeper. Requires an Apple Developer ID Application certificate and
-notarization. Configure these repository secrets (consumed by `tauri-action`):
-`APPLE_CERTIFICATE` (base64 .p12), `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`,
-`APPLE_ID`, `APPLE_PASSWORD` (app-specific password), `APPLE_TEAM_ID`.
+- Private key (encrypted with a password): kept by the maintainer outside the repository
+  (`%USERPROFILE%\.yallapps\devcorepilot-updater.key`); its password is in the Windows Credential
+  Manager (`devcorepilot-updater-key`).
+- GitHub secrets used by the workflow: `TAURI_SIGNING_PRIVATE_KEY`,
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+- **Keep a backup of both** (for example in a password manager). Losing them means installed
+  copies can no longer be updated: a new key would require every user to reinstall by hand.
 
-### Linux
-AppImage and `.deb` are not signed by default. Optionally sign the AppImage with GPG
-(`SIGN=1` + key) and publish checksums.
+Local signed build (the password is read from the Credential Manager, never typed):
+set `TAURI_SIGNING_PRIVATE_KEY` (key file content) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, then
+`npx tauri build --bundles nsis`. To test an update without publishing, build with
+`--config <file>` overriding `plugins.updater.endpoints` with a local server (and
+`dangerousInsecureTransportProtocol: true` for `http://`); never ship such a build.
 
-## Auto-update
-Not enabled in v0.1. When added, use `tauri-plugin-updater` with a signing key pair; never ship an
-updater without signature verification.
+## Code signing of the installer
+
+The update signature protects updates; the installer itself is not code-signed yet, so Windows
+SmartScreen warns on first download. Options:
+- **SignPath Foundation** (free for open-source projects; the repository is public under GPL-3.0):
+  signs builds produced by the public GitHub workflow.
+- An OV/EV certificate (`bundle.windows.certificateThumbprint` or a `signCommand`, e.g. Azure
+  Trusted Signing).
+- The Microsoft Store (MSIX, signed by the Store) — roadmap R.2.
+
+### macOS (when re-enabled)
+Requires an Apple Developer ID Application certificate and notarization; `tauri-action` reads
+`APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,
+`APPLE_PASSWORD`, `APPLE_TEAM_ID`.
+
+## How users get updates
+
+Checking for updates contacts github.com, so it is **off until the user agrees** (asked once, or
+Settings › Updates). When on, the app checks twice a day, downloads a new version in the
+background and shows "Restart to update"; it never restarts on its own and the button is disabled
+while an agent is working. With persistent sessions (the default), sessions keep running in the
+session host during the update and are re-attached after the restart. "Check now" is always
+available as an explicit action.
+
+Note: Tauri's NSIS installer creates a desktop shortcut when it runs in passive mode (the mode
+used for updates).

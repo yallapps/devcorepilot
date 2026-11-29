@@ -1,8 +1,13 @@
 name: Release
 
-# Builds installers for every platform and attaches them to a draft GitHub release.
-# Trigger by pushing a tag like v0.1.0. Signing secrets are optional: without them the
-# artifacts are unsigned (see docs/RELEASE.md).
+# Builds the Windows installer, signs the update package and attaches everything to a DRAFT
+# GitHub release. Nothing reaches users until a maintainer publishes the draft: the updater reads
+# releases/latest/download/latest.json, and GitHub's "latest" never points to a draft.
+#
+# Trigger by pushing a tag like v0.2.0.
+# Secrets: TAURI_SIGNING_PRIVATE_KEY and TAURI_SIGNING_PRIVATE_KEY_PASSWORD (update signature,
+# required). Code signing of the installer itself is not configured yet (see docs/RELEASE.md).
+# macOS and Linux builds come back once validated on real machines (roadmap B.4).
 on:
   push:
     tags: ["v*"]
@@ -13,32 +18,10 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.label }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - label: windows-x64
-            os: windows-latest
-            args: ""
-          - label: macos-arm64
-            os: macos-latest
-            args: "--target aarch64-apple-darwin"
-          - label: macos-x64
-            os: macos-latest
-            args: "--target x86_64-apple-darwin"
-          - label: linux-x64
-            os: ubuntu-22.04
-            args: ""
-    runs-on: ${{ matrix.os }}
+    name: Build (windows-x64)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev pkg-config
 
       - uses: actions/setup-node@v4
         with:
@@ -46,8 +29,6 @@ jobs:
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,19 +37,34 @@ jobs:
       - run: npm ci
 
       - uses: tauri-apps/tauri-action@v0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # macOS signing & notarization (optional)
-          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
           releaseName: "DevCorePilot ${{ github.ref_name }}"
-          releaseBody: "See CHANGELOG.md. Installers are unsigned unless signing secrets are configured."
+          releaseBody: |
+            Preview build for Windows 10 and 11 (x64). See CHANGELOG.md for what changed.
+
+            - Download `DevCorePilot_*_x64-setup.exe` and run it (installs for your user, no administrator rights).
+            - The installer is not code-signed yet: Windows SmartScreen may show "Windows protected your PC" → More info → Run anyway.
+            - Check the file against `SHA256SUMS.txt`.
+            - Updates: once installed, DevCorePilot can update itself (opt-in in the app); update packages are signed by YallApps and verified before installation.
           releaseDraft: true
-          prerelease: true
-          args: ${{ matrix.args }}
+          prerelease: false
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --bundles nsis
+
+      - name: Checksums
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $files = Get-ChildItem src-tauri/target/release/bundle/nsis -Filter *.exe
+          $lines = $files | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+          $lines | Set-Content -Encoding ascii SHA256SUMS.txt
+          Get-Content SHA256SUMS.txt
+          gh release upload "${{ github.ref_name }}" SHA256SUMS.txt --clobber
