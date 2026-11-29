@@ -47,8 +47,30 @@ fn which_preferred(name: &str) -> Option<PathBuf> {
         };
         all.into_iter().filter(|p| rank(p) < 9).min_by_key(rank)
     } else {
-        all.into_iter().next()
+        let wsl = running_in_wsl();
+        all.into_iter().find(|p| !(wsl && is_windows_drive_path(p)))
     }
+}
+
+/// Inside WSL, the Windows PATH is appended to the Linux one: `/mnt/c/…/npm/codex` is a
+/// Windows tool (it runs Windows Node through interop, with Windows paths and credentials), not
+/// a Linux agent. It is never picked; agents must be installed inside the distribution (B.4).
+fn running_in_wsl() -> bool {
+    std::env::var_os("WSL_DISTRO_NAME").is_some()
+        || std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map(|s| s.to_ascii_lowercase().contains("microsoft"))
+            .unwrap_or(false)
+}
+
+/// `/mnt/<drive letter>/…`: a Windows drive mounted by WSL.
+fn is_windows_drive_path(p: &Path) -> bool {
+    let s = p.to_string_lossy();
+    let rest = match s.strip_prefix("/mnt/") {
+        Some(r) => r,
+        None => return false,
+    };
+    let mut chars = rest.chars();
+    matches!((chars.next(), chars.next()), (Some(c), Some('/')) if c.is_ascii_alphabetic())
 }
 
 fn known_locations(name: &str) -> Vec<PathBuf> {
@@ -264,6 +286,19 @@ mod tests {
         );
         assert_eq!(extract_version("v1.2.3").as_deref(), Some("1.2.3"));
         assert_eq!(extract_version("no version"), None);
+    }
+
+    #[test]
+    fn windows_drives_mounted_by_wsl_are_recognized() {
+        assert!(is_windows_drive_path(Path::new(
+            "/mnt/c/Users/x/AppData/Roaming/npm/codex"
+        )));
+        assert!(is_windows_drive_path(Path::new("/mnt/D/tools/claude")));
+        assert!(!is_windows_drive_path(Path::new("/mnt/data/bin/claude")));
+        assert!(!is_windows_drive_path(Path::new("/usr/local/bin/claude")));
+        assert!(!is_windows_drive_path(Path::new(
+            "/home/dev/.local/bin/claude"
+        )));
     }
 
     #[test]

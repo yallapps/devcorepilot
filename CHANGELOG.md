@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Linux under WSL: agent detection no longer picks the Windows tools that WSL appends to the PATH
+  (`/mnt/c/…`); agents installed inside the distribution are used.
+
 ## 0.2.0 — 2026-11-29 (preview, Windows)
 
 First public preview. Windows 10 and 11 (x64); macOS and Linux builds come after their validation on real machines.

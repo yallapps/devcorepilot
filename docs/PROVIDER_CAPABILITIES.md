@@ -91,7 +91,7 @@ hooks/reference.md, reference/configuration.md, cli/trusted-folders.md), read 20
 | Turn-end delivery of queued prompts | `AfterAgent` decision semantics are not documented precisely enough | Not used (queue: "Type next now") |
 | Session memory summary | no documented way to question a copy of a session without writing to it | Not used |
 
-## OpenCode 1.x (B.1, from the official docs — live check pending)
+## OpenCode 1.x (B.1, from the official docs — verified live on Linux 2026-11-29)
 
 Source: opencode.ai/v1/docs (cli, config, plugins, permissions, mcp-servers, troubleshooting) and the
 published `@opencode-ai/sdk` / `@opencode-ai/plugin` types at tag v1.19.6, read 2026-11-29.
@@ -210,4 +210,6 @@ discovery of sessions started elsewhere; attaching to a Claude background sessio
 | F13 | `UserPromptSubmit` carries the submitted `prompt` (documented). | Recorded in the activity log and the full-text index (never shown as the agent's message). |
 | F14 | Stop hook output `{"hookSpecificOutput":{"hookEventName":"Stop","additionalContext":"…"}}` makes Claude Code 2.1.332 continue the conversation with that text (shown as "Ran 1 stop hook"); `{"decision":"block","reason":"…"}` does too but is shown as "stop hook problem". Verified live, locally and through the session host. | Used for turn-end delivery (TD-023). |
 | F15 | After a turn, Claude Code pre-fills its input box with its own suggested next prompt (no event). | Another reason never to press Enter unattended (TD-021). |
+| F17 | Linux / macOS: a terminal UI asks the terminal about its capabilities at start (OpenCode 1.19.6 sends DA, XTGETTCAP, DECRQM, kitty graphics and size queries; Codex reads the cursor position). The visible terminal view (xterm.js) answers them; on Windows ConPTY answers itself. When an agent starts while no view of it is open (restore after restart, resume from the list, background start), nothing answers and OpenCode stays on a blank screen even after the view is opened. Started from New session (view opened at once), it works. | Known limitation; planned fix: the session host answers the standard queries while no view is attached. |
+| F18 | Inside WSL the Windows PATH is appended to the Linux one, so agent lookup found Windows npm shims (`/mnt/c/…/npm/opencode`, run through interop with Windows paths). | Fixed: under WSL, executables on Windows drives (`/mnt/<letter>/…`) are never picked; agents must be installed inside the distribution. |
 | F16 | A new git worktree is a new folder for Claude Code 2.1.332: its workspace trust dialog appears again (trust of the main folder or of a parent folder is not inherited), so hooks only start once the user accepts it. | DevCorePilot never answers it (rule); the New session dialog says so when creating a worktree; status stays *estimated* until the user accepts (A.6, 2026-11-29). |
