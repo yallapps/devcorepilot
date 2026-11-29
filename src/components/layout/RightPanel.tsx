@@ -40,6 +40,7 @@ const eventLabel: Record<string, string> = {
   recovered_after_restart: "Recovered after restart",
   provider_session_id: "Provider session id captured",
   queue_prompt_sent: "Queued prompt sent",
+  secrets_injected: "Secrets set from the keychain",
 };
 
 function label(kind: string) {

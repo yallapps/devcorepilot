@@ -365,6 +365,8 @@ pub async fn project_remove(state: State<'_, Arc<AppState>>, id: String) -> AppR
             "stop this project's running sessions first".into(),
         ));
     }
+    // The project's secrets leave the OS keychain first (their rows go with the project).
+    crate::secrets::delete_for_project(&state.db, &*state.sessions.secret_store(), &id)?;
     state.db.with(|c| repo::project_delete(c, &id))
 }
 
@@ -956,4 +958,47 @@ pub async fn codex_hooks_uninstall() -> AppResult<crate::codex_hooks::HooksStatu
         Ok(crate::codex_hooks::status(&home, &exe))
     })
     .await
+}
+
+// ───────────── Secret vault (A.8, TD-026) ─────────────
+// Values go to the OS keychain and are never returned to the UI.
+
+#[tauri::command]
+pub async fn secrets_list(
+    state: State<'_, Arc<AppState>>,
+) -> AppResult<Vec<crate::secrets::SecretInfo>> {
+    state.db.with(crate::secrets::list)
+}
+
+#[tauri::command]
+pub async fn secret_save(
+    state: State<'_, Arc<AppState>>,
+    project_id: Option<String>,
+    name: String,
+    value: String,
+    note: Option<String>,
+) -> AppResult<crate::secrets::SecretInfo> {
+    if let Some(p) = &project_id {
+        check_id(p)?;
+        state.db.with(|c| repo::project_get(c, p))?;
+    }
+    let st = state.inner().clone();
+    blocking(move || {
+        crate::secrets::save(
+            &st.db,
+            &*st.sessions.secret_store(),
+            project_id.as_deref(),
+            name.trim(),
+            &value,
+            note.as_deref(),
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn secret_delete(state: State<'_, Arc<AppState>>, id: String) -> AppResult<()> {
+    check_id(&id)?;
+    let st = state.inner().clone();
+    blocking(move || crate::secrets::delete(&st.db, &*st.sessions.secret_store(), &id)).await
 }

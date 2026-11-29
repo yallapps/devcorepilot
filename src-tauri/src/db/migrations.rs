@@ -5,7 +5,15 @@
 //! - Every migration runs inside a transaction together with its version bump.
 //! - A backup (`VACUUM INTO`) is taken before applying pending migrations on an existing database.
 
-pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4), (5, V5), (6, V6)];
+pub const MIGRATIONS: &[(i64, &str)] = &[
+    (1, V1),
+    (2, V2),
+    (3, V3),
+    (4, V4),
+    (5, V5),
+    (6, V6),
+    (7, V7),
+];
 
 const V1: &str = r#"
 CREATE TABLE projects (
@@ -248,4 +256,17 @@ ALTER TABLE prompt_queue_items ADD COLUMN auto_deliver INTEGER NOT NULL DEFAULT 
 /// Base branch a DevCorePilot worktree was created from (proposed merge target, TD-024).
 const V6: &str = r#"
 ALTER TABLE git_worktrees ADD COLUMN base_branch TEXT;
+"#;
+
+/// Secret vault (A.8, TD-026): names and scope only. Values live in the OS keychain, never here.
+const V7: &str = r#"
+CREATE TABLE secrets (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT REFERENCES projects(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    note        TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_secrets_scope_name ON secrets(COALESCE(project_id, ''), name);
 "#;

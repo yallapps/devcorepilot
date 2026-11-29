@@ -39,7 +39,7 @@ pub const DELIVERED_KEY: &str = "devcorepilot_delivered";
 
 /// Everything needed to start a process in a PTY. The environment is complete (the child does
 /// not inherit the backend's environment), so a long-lived host always uses the UI's current one.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnSpec {
     pub program: String,
@@ -48,6 +48,23 @@ pub struct SpawnSpec {
     pub env: Vec<(String, String)>,
     pub cols: u16,
     pub rows: u16,
+}
+
+/// Debug output never shows environment values (they may contain secrets from the vault).
+impl std::fmt::Debug for SpawnSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SpawnSpec")
+            .field("program", &self.program)
+            .field("args", &self.args)
+            .field("cwd", &self.cwd)
+            .field(
+                "env",
+                &format_args!("<{} variables, values hidden>", self.env.len()),
+            )
+            .field("cols", &self.cols)
+            .field("rows", &self.rows)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

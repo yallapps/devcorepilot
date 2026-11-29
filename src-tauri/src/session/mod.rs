@@ -122,6 +122,8 @@ pub struct SessionManager {
     quota_alerted: Mutex<Option<i64>>,
     data_dir: PathBuf,
     running: Mutex<HashMap<String, Arc<Running>>>,
+    /// Where secret values are read at launch (OS keychain; replaceable in tests).
+    secret_store: RwLock<Arc<dyn crate::secrets::SecretStore>>,
 }
 
 impl SessionManager {
@@ -141,9 +143,18 @@ impl SessionManager {
             quota_alerted: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
+            secret_store: RwLock::new(Arc::new(crate::secrets::OsKeychain)),
         });
         me.install(backend);
         me
+    }
+
+    pub fn secret_store(&self) -> Arc<dyn crate::secrets::SecretStore> {
+        self.secret_store.read().clone()
+    }
+
+    pub fn set_secret_store(&self, store: Arc<dyn crate::secrets::SecretStore>) {
+        *self.secret_store.write() = store;
     }
 
     /// Use `backend` from now on: adopt its live sessions, then receive its events.
@@ -531,12 +542,31 @@ impl SessionManager {
             memory_mcp,
         })?;
 
+        // Secret vault (A.8): values from the OS keychain, injected into this process only. The
+        // activity log records the variable names, never the values.
+        let secret_env = crate::secrets::environment(
+            &self.db,
+            &*self.secret_store(),
+            rec.project_id.as_deref(),
+        )?;
+        if !secret_env.is_empty() {
+            let names: Vec<&str> = secret_env.iter().map(|(k, _)| k.as_str()).collect();
+            let _ = self.db.with(|c| {
+                repo::event_insert(c, &rec.id, "secrets_injected", Some(&names.join(", ")))
+            });
+        }
+        // DevCorePilot's own variables (hooks) come last and win.
+        let launch_env: Vec<(String, String)> = secret_env
+            .into_iter()
+            .chain(spec.env.iter().cloned())
+            .collect();
+
         let (program, prefix) = detect::spawn_target(&spec.program);
         let spawn_spec = SpawnSpec {
             program: program.to_string_lossy().into_owned(),
             args: prefix.iter().chain(spec.args.iter()).cloned().collect(),
             cwd: rec.cwd.clone(),
-            env: agent_environment(&spec.env),
+            env: agent_environment(&launch_env),
             cols: size.0,
             rows: size.1,
         };

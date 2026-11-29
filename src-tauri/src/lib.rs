@@ -18,6 +18,7 @@ pub mod notifier;
 pub mod organize;
 pub mod providers;
 pub mod pty;
+pub mod secrets;
 pub mod session;
 pub mod state;
 pub mod usage;
@@ -288,6 +289,9 @@ pub fn run() {
             commands::codex_hooks_status,
             commands::codex_hooks_install,
             commands::codex_hooks_uninstall,
+            commands::secrets_list,
+            commands::secret_save,
+            commands::secret_delete,
             commands_features::prompts_list,
             commands_features::prompt_save,
             commands_features::prompt_delete,

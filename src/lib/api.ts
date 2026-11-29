@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
   CodexHooksStatus,
+  SecretInfo,
   Commit,
   MergeInfo,
   MergeOutcome,
@@ -112,6 +113,10 @@ export const api = {
   codexHooksStatus: () => call<CodexHooksStatus>("codex_hooks_status"),
   codexHooksInstall: () => call<CodexHooksStatus>("codex_hooks_install"),
   codexHooksUninstall: () => call<CodexHooksStatus>("codex_hooks_uninstall"),
+  secretsList: () => call<SecretInfo[]>("secrets_list"),
+  secretSave: (projectId: string | null, name: string, value: string, note?: string) =>
+    call<SecretInfo>("secret_save", { projectId, name, value, note }),
+  secretDelete: (id: string) => call<void>("secret_delete", { id }),
   gitStage: (projectId: string, paths: string[], staged: boolean, worktree?: string) =>
     call<void>("git_stage", { projectId, worktree, paths, staged }),
   gitCommit: (projectId: string, message: string, worktree?: string) => call<string>("git_commit", { projectId, worktree, message }),

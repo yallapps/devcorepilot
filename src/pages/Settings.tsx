@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { ProviderSetup } from "./Provider";
 import { Button, Card, Input, Kbd, PageHeader, Select, Switch } from "../components/ui";
 import { CodexHooksSetting } from "../components/CodexHooks";
+import { SecretsSettings } from "../components/SecretsSettings";
 import { MemoryConsentDialog } from "../components/memory/MemoryConsent";
 import { api, errorMessage, isTauri } from "../lib/api";
 import type { AiMemoryStatus } from "../lib/types";
@@ -243,6 +244,14 @@ export function SettingsPage() {
               <option value="sessions">All sessions</option>
             </Select>
           </Field>
+        </Section>
+
+        <Section
+          id="secrets"
+          title="Secrets"
+          description="Stored in the OS keychain (Credential Manager, Keychain, Secret Service) and injected as environment variables into new sessions of their project. Never shown again, never in the database or logs."
+        >
+          <SecretsSettings />
         </Section>
 
         <Section id="data" title="Data & backup" description="Everything stays on this computer. No account, no telemetry.">

@@ -2,7 +2,8 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { MemoryPreview, ProviderId, SessionTemplate, Worktree } from "../../lib/types";
+import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, Worktree } from "../../lib/types";
+import { secretsFor } from "../SecretsSettings";
 import { basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
@@ -79,6 +80,13 @@ export function NewSessionDialog() {
     setName(t.sessionName ?? "");
     setPrompt(t.initialPrompt ?? "");
   };
+
+  // Vault secrets this session will receive (names only).
+  const [allSecrets, setAllSecrets] = useState<SecretInfo[]>([]);
+  useEffect(() => {
+    if (newSessionOpen) api.secretsList().then(setAllSecrets, () => setAllSecrets([]));
+  }, [newSessionOpen]);
+  const injected = secretsFor(allSecrets, projectId || null);
 
   // AI memory offered to this session (only when enabled with consent; Claude Code only).
   const [memory, setMemory] = useState<MemoryPreview | null>(null);
@@ -242,6 +250,12 @@ export function NewSessionDialog() {
                 </p>
               </div>
             )}
+          </div>
+        )}
+
+        {injected.length > 0 && (
+          <div className="text-[11px] text-fg-subtle" data-testid="secrets-injected">
+            Secrets from the keychain set as environment variables: <span className="font-mono text-fg-muted">{injected.map((x) => x.name).join(", ")}</span>
           </div>
         )}
 

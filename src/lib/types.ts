@@ -432,3 +432,13 @@ export interface CodexHooksStatus {
   otherHooks: number;
   unreadable: boolean;
 }
+
+/** A vault secret: name and scope only — the value stays in the OS keychain (A.8). */
+export interface SecretInfo {
+  id: string;
+  projectId: string | null;
+  name: string;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+}

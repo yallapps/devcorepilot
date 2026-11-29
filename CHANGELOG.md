@@ -9,6 +9,11 @@
   are typed only when you click **Type next now**.
 
 ### Added
+- **Secret vault.** *Settings › Secrets* stores API tokens and other values in the operating system's keychain
+  (Windows Credential Manager, macOS Keychain, Linux Secret Service) — never in clear, never in DevCorePilot's database
+  or logs. Each secret is an environment variable for one project or for all projects; new sessions receive them
+  (the New session dialog lists the names, the activity log records names only). Values are never shown again: replace
+  or delete. Deleting a project removes its secrets from the keychain.
 - **Codex hooks (optional).** *Settings › Agents › Codex › Codex hooks* adds DevCorePilot's hooks to `~/.codex/hooks.json`
   after a confirmation (your other hooks are kept, a backup is saved; *Remove* takes only ours out). Codex runs them only
   after **you** trust them in Codex (`/hooks`) — DevCorePilot never does it for you. Then Codex sessions report measured
@@ -73,14 +78,16 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-025 added; migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-026 added; migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 84 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
-  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits),
-  40 frontend tests,
+- 88 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value),
+  44 frontend tests,
   clippy and rustfmt clean.
+- Secret vault: live via the real UI on Windows — secret saved to Credential Manager, received by a process launched
+  through the session host, no clear text in the profile folder or logs, deleted from the keychain via the UI.
 - Codex hooks: installed and removed through the real UI on an isolated Codex home (user hook kept, backup written);
   the real relay exits silently in ~60 ms outside DevCorePilot; `-c` hook overrides confirmed skipped by Codex without
   trust. Codex running the hooks after `/hooks` trust: not yet verified live.

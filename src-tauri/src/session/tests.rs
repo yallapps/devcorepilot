@@ -523,3 +523,47 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     assert_eq!(sink.notes.lock().len(), notes_before);
     mgr.stop(&rec.id).unwrap();
 }
+
+#[test]
+fn vault_secrets_reach_the_process_environment_and_never_the_activity_log() {
+    let script = if cfg!(windows) {
+        "echo [%MY_VAULT_SECRET%]> secret-out.txt"
+    } else {
+        "echo [$MY_VAULT_SECRET] > secret-out.txt"
+    };
+    let (mgr, _sink, dir) = setup(script);
+    let store = Arc::new(crate::secrets::tests::MemoryStore::default());
+    mgr.set_secret_store(store.clone());
+    crate::secrets::save(
+        &mgr.db,
+        &*store,
+        None,
+        "MY_VAULT_SECRET",
+        "s3cr3t-value",
+        None,
+    )
+    .unwrap();
+    let rec = mgr.create(req(dir.path())).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    let out = std::fs::read_to_string(dir.path().join("secret-out.txt")).unwrap();
+    assert_eq!(out.trim(), "[s3cr3t-value]");
+    let events = mgr
+        .db
+        .with(|c| repo::event_list(c, Some(&rec.id), 50))
+        .unwrap();
+    let injected = events
+        .iter()
+        .find(|e| e.kind == "secrets_injected")
+        .unwrap();
+    assert_eq!(injected.detail.as_deref(), Some("MY_VAULT_SECRET"));
+    assert!(
+        events
+            .iter()
+            .all(|e| !e.detail.clone().unwrap_or_default().contains("s3cr3t"))
+    );
+
+    // A value missing from the keychain stops the launch, naming only the variable.
+    store.0.lock().clear();
+    let err = mgr.create(req(dir.path())).unwrap_err().to_string();
+    assert!(err.contains("MY_VAULT_SECRET") && !err.contains("s3cr3t"));
+}

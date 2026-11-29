@@ -108,7 +108,8 @@ milliseconds. The server rejects connections without the per-launch random token
 - Capabilities file grants only the plugins used (dialog, notification, opener).
 - Every command validates inputs (ids, paths must be existing directories registered as projects,
   git refs validated against a safe charset, no shell interpolation — processes are spawned with argv arrays).
-- No telemetry. No secrets read or stored: providers keep their own auth.
+- No telemetry. Provider credentials are never read: providers keep their own auth. User secrets (vault, TD-026) live
+  only in the OS keychain; the database keeps names and scopes, logs and events never contain values.
 - Git writes (stage, commit, discard one file, merge, worktree removal, `branch -d`) are single-purpose commands run only after a confirmation in the UI (TD-024): no `--force`, no `-D`, no `--no-verify`, no push; a conflicting merge is aborted. Checkout refuses a dirty tree.
 
 ## 8. Frontend
