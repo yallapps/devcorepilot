@@ -235,7 +235,7 @@ pub async fn provider_config_set(
     state: State<'_, Arc<AppState>>,
     config: ProviderConfig,
 ) -> AppResult<ProviderConfig> {
-    ProviderId::parse(&config.provider)
+    let id = ProviderId::parse(&config.provider)
         .ok_or_else(|| AppError::Validation("unknown provider".into()))?;
     let mut cfg = config;
     cfg.custom_path = cfg
@@ -250,22 +250,8 @@ pub async fn provider_config_set(
             ));
         }
     }
-    if cfg.extra_args.len() > 32 || cfg.extra_args.iter().any(|a| a.len() > 512) {
-        return Err(AppError::Validation(
-            "too many or too long extra arguments".into(),
-        ));
-    }
-    for banned in [
-        "--dangerously-skip-permissions",
-        "--dangerously-bypass-approvals-and-sandbox",
-        "--yolo",
-    ] {
-        if cfg.extra_args.iter().any(|a| a == banned) {
-            return Err(AppError::Validation(format!(
-                "{banned} is not allowed: DevCorePilot never auto-approves agent permissions"
-            )));
-        }
-    }
+    crate::providers::check_launch_config(id, cfg.custom_path.as_deref(), &cfg.extra_args)
+        .map_err(AppError::Validation)?;
     state.db.with(|c| repo::provider_config_set(c, &cfg))?;
     Ok(cfg)
 }

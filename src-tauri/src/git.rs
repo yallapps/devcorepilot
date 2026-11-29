@@ -25,6 +25,9 @@ fn git(repo: &Path, args: &[&str]) -> AppResult<String> {
 /// Runs git and returns (success, stdout, stderr) without turning a failure into an error.
 fn git_raw(repo: &Path, args: &[&str]) -> AppResult<(bool, String, String)> {
     let mut cmd = Command::new("git");
+    // A repository's own config must not run programs when DevCorePilot only reads it (B.7):
+    // `core.fsmonitor` would run on every `git status`. Commit hooks still run (TD-024).
+    cmd.args(["-c", "core.fsmonitor=false"]);
     cmd.arg("-C").arg(repo).args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")

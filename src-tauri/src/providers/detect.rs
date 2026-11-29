@@ -133,6 +133,24 @@ pub fn parse_npm_shim(shim: &Path) -> Option<(PathBuf, PathBuf)> {
     Some((node, script))
 }
 
+/// Whether [`spawn_target`] fell back to `cmd.exe /d /c <shim>`.
+pub fn is_cmd_fallback(prefix: &[String]) -> bool {
+    prefix.len() == 3 && prefix[0] == "/d" && prefix[1] == "/c"
+}
+
+/// `cmd.exe` does not follow the usual argument quoting: text with these characters could be
+/// read as commands. Arguments going through the fallback must not contain them (B.7); the
+/// launch is refused instead (prompts and memory text can contain anything).
+pub fn check_cmd_safe(args: &[String]) -> Result<(), String> {
+    const UNSAFE: &[char] = &['"', '&', '|', '<', '>', '^', '%', '!', '\r', '\n'];
+    if args.iter().any(|a| a.contains(UNSAFE)) {
+        return Err(
+            "this agent's launcher is a .cmd script DevCorePilot cannot run directly, and the prompt or options contain characters cmd.exe would interpret (\" & | < > ^ % ! or a line break). Set the agent's real executable in Settings › Agents, or remove those characters".into(),
+        );
+    }
+    Ok(())
+}
+
 /// npm shim of a package whose bin is a native executable (e.g. `opencode-ai`):
 /// `"%dp0%\node_modules\…\opencode.exe" %*`. Returns that executable (never `node.exe`).
 pub fn parse_native_shim(shim: &Path) -> Option<PathBuf> {
@@ -274,6 +292,19 @@ mod tests {
             parse_native_shim(&shim).is_none(),
             "node.exe is not the target"
         );
+    }
+
+    #[test]
+    fn cmd_fallback_refuses_text_cmd_would_interpret() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("agent.cmd");
+        std::fs::write(&shim, "@echo off\r\nrem not an npm shim\r\n").unwrap();
+        let (_, prefix) = spawn_target(&shim);
+        assert!(is_cmd_fallback(&prefix));
+        assert!(check_cmd_safe(&["--model".into(), "sonnet".into()]).is_ok());
+        for bad in ["fix \"x\" & calc", "a | b", "%PATH%", "line\nbreak", "hi!"] {
+            assert!(check_cmd_safe(&[bad.to_string()]).is_err(), "{bad}");
+        }
     }
 
     #[test]

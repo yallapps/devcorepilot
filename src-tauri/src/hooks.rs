@@ -13,6 +13,23 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_PAYLOAD: u64 = 1024 * 1024;
+/// Hook connections handled at the same time; extra ones are closed (agents send one short line).
+const MAX_CONNECTIONS: usize = 64;
+
+/// Token given to the processes of one session (B.7): HMAC-SHA256 of the session id keyed by the
+/// server's secret. A process only knows its own session's token, so it cannot report events
+/// (or take queued prompts) for another session; the server secret never leaves DevCorePilot.
+pub fn session_token(server_secret: &str, session: &str) -> String {
+    use hmac::{Hmac, Mac};
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(server_secret.as_bytes())
+        .expect("HMAC accepts any key length");
+    mac.update(session.as_bytes());
+    mac.finalize()
+        .into_bytes()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct HookMessage {
@@ -45,18 +62,34 @@ impl HookServer {
             uuid::Uuid::new_v4().simple(),
             uuid::Uuid::new_v4().simple()
         );
-        let expected = token.clone();
+        let secret = token.clone();
+        let active = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         std::thread::Builder::new()
             .name("hook-server".into())
             .spawn(move || {
+                use std::sync::atomic::Ordering;
                 for stream in listener.incoming().flatten() {
+                    if active.fetch_add(1, Ordering::SeqCst) >= MAX_CONNECTIONS {
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        log::warn!("hook connection refused: too many at once");
+                        continue;
+                    }
                     let handler = handler.clone();
-                    let expected = expected.clone();
+                    let secret = secret.clone();
+                    let active = active.clone();
                     std::thread::spawn(move || {
+                        struct Release(Arc<std::sync::atomic::AtomicUsize>);
+                        impl Drop for Release {
+                            fn drop(&mut self) {
+                                self.0.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+                            }
+                        }
+                        let _release = Release(active);
                         let Ok(mut writer) = stream.try_clone() else {
                             return;
                         };
                         if let Some(msg) = read_message(stream) {
+                            let expected = session_token(&secret, &msg.session);
                             if constant_time_eq(msg.token.as_bytes(), expected.as_bytes()) {
                                 let want = msg.want_reply;
                                 let reply = handler(msg);
@@ -326,7 +359,11 @@ mod tests {
                 .unwrap();
         };
         send("wrong", "bad");
+        // The server secret itself is not a session token.
         send(&server.token, "good");
+        // Session A's token cannot speak for session B.
+        send(&session_token(&server.token, "a"), "b");
+        send(&session_token(&server.token, "good"), "good");
         let got = rx.recv_timeout(Duration::from_secs(3)).unwrap();
         assert_eq!(got, "good");
         assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
@@ -348,7 +385,7 @@ mod tests {
         let ask = |event: &str| {
             let mut s = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
             let m = HookMessage {
-                token: server.token.clone(),
+                token: session_token(&server.token, "s"),
                 session: "s".into(),
                 provider: "claude-code".into(),
                 payload: serde_json::json!({ "hook_event_name": event }),

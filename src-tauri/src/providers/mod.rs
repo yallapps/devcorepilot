@@ -147,6 +147,70 @@ pub struct LaunchContext<'a> {
     pub memory_mcp: bool,
 }
 
+/// Launch settings the user can change (custom executable, extra arguments), checked when saved
+/// and again at every launch (B.7): DevCorePilot never starts an agent in a mode that approves
+/// actions on the user's behalf, whatever spelling is used (`--flag=value`, other case, short
+/// options, config overrides), and only runs a custom executable named like the agent's.
+pub fn check_launch_config(
+    id: ProviderId,
+    custom_path: Option<&str>,
+    extra_args: &[String],
+) -> Result<(), String> {
+    if let Some(p) = custom_path {
+        let exe = provider(id).info().executable_name;
+        let stem = std::path::Path::new(p)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_lowercase())
+            .unwrap_or_default();
+        if !stem.starts_with(exe) {
+            return Err(format!(
+                "the custom executable must be the `{exe}` program (its file name starts with `{exe}`)"
+            ));
+        }
+    }
+    if extra_args.len() > 32 || extra_args.iter().any(|a| a.len() > 512) {
+        return Err("too many or too long extra arguments".into());
+    }
+    let refuse = |a: &str| {
+        Err(format!(
+            "`{a}` is not allowed: DevCorePilot never starts an agent that approves actions on your behalf"
+        ))
+    };
+    let lower: Vec<String> = extra_args.iter().map(|a| a.to_lowercase()).collect();
+    for (i, a) in lower.iter().enumerate() {
+        let value = a.split_once('=').map(|(_, v)| v);
+        let next = lower.get(i + 1).map(String::as_str);
+        let flag = a.split_once('=').map(|(f, _)| f).unwrap_or(a);
+        let squashed: String = a
+            .chars()
+            .filter(|c| !matches!(c, '-' | '_' | '"' | '\''))
+            .collect();
+        let bad = [
+            "dangerously",
+            "yolo",
+            "bypasspermissions",
+            "dangerfullaccess",
+            "fullauto",
+        ]
+        .iter()
+        .any(|w| squashed.contains(w))
+            || (matches!(flag, "-a" | "--ask-for-approval") && (value.or(next) == Some("never")))
+            || (squashed.contains("approvalpolicy") && squashed.contains("never"))
+            || (id == ProviderId::Gemini && a == "-y");
+        if bad {
+            // Show the value too when the option takes it as the next argument (for example "-a never").
+            let shown = match (value, extra_args.get(i + 1)) {
+                (None, Some(v)) if a.starts_with('-') && !v.starts_with('-') => {
+                    format!("{} {v}", extra_args[i])
+                }
+                _ => extra_args[i].clone(),
+            };
+            return refuse(&shown);
+        }
+    }
+    Ok(())
+}
+
 /// Positional prompt argument. A leading '-' would be parsed as an option, so it is guarded.
 pub fn prompt_arg(p: &str) -> String {
     if p.starts_with('-') {
@@ -267,7 +331,11 @@ pub fn hook_env(ctx: &LaunchContext, provider: ProviderId) -> Vec<(String, Strin
     ];
     if let Some(h) = ctx.hook {
         env.push((ENV_PORT.into(), h.port.to_string()));
-        env.push((ENV_TOKEN.into(), h.token.clone()));
+        // Per-session token (B.7): the server secret itself is never given to an agent.
+        env.push((
+            ENV_TOKEN.into(),
+            crate::hooks::session_token(&h.token, ctx.session_id),
+        ));
     }
     env
 }
@@ -289,4 +357,79 @@ pub fn memory_mcp_executable(ctx: &LaunchContext) -> Option<PathBuf> {
     ctx.hook
         .map(|h| h.relay_executable.clone())
         .or_else(|| std::env::current_exe().ok())
+}
+
+/// Tests launch a real shell as a fake agent: it is copied once under the agent's executable
+/// name, since launches only accept a custom executable named like the agent (B.7).
+#[cfg(test)]
+pub fn test_agent_copy(real: &str) -> String {
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let dir = DIR.get_or_init(|| {
+        let d = std::env::temp_dir().join(format!("dcp-test-agents-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    });
+    let name = if cfg!(windows) { "codex.exe" } else { "codex" };
+    let dest = dir.join(name);
+    if !dest.is_file() {
+        let tmp = dir.join(format!("{name}.{}", uuid::Uuid::new_v4().simple()));
+        std::fs::copy(real, &tmp).unwrap();
+        let _ = std::fs::rename(&tmp, &dest);
+    }
+    dest.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod launch_config_tests {
+    use super::*;
+
+    fn check(id: ProviderId, args: &[&str]) -> Result<(), String> {
+        let v: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+        check_launch_config(id, None, &v)
+    }
+
+    #[test]
+    fn refuses_every_spelling_of_unattended_approval() {
+        let c = ProviderId::ClaudeCode;
+        let x = ProviderId::Codex;
+        for (id, args) in [
+            (c, vec!["--dangerously-skip-permissions"]),
+            (c, vec!["--DANGEROUSLY-skip-permissions=true"]),
+            (c, vec!["--allow-dangerously-skip-permissions"]),
+            (c, vec!["--permission-mode", "bypassPermissions"]),
+            (c, vec!["--permission-mode=bypassPermissions"]),
+            (x, vec!["--dangerously-bypass-approvals-and-sandbox"]),
+            (x, vec!["--full-auto"]),
+            (x, vec!["-a", "never"]),
+            (x, vec!["--ask-for-approval=never"]),
+            (x, vec!["--sandbox", "danger-full-access"]),
+            (x, vec!["-c", "approval_policy=\"never\""]),
+            (x, vec!["-c", "sandbox_mode='danger-full-access'"]),
+            (ProviderId::Gemini, vec!["--yolo"]),
+            (ProviderId::Gemini, vec!["--approval-mode=yolo"]),
+            (ProviderId::Gemini, vec!["-y"]),
+        ] {
+            assert!(check(id, &args).is_err(), "{args:?} must be refused");
+        }
+    }
+
+    #[test]
+    fn keeps_ordinary_options_and_checks_the_custom_executable() {
+        assert!(check(ProviderId::ClaudeCode, &["--model", "sonnet", "--verbose"]).is_ok());
+        assert!(
+            check(
+                ProviderId::Codex,
+                &["-a", "on-request", "-c", "model=gpt-6-luna"]
+            )
+            .is_ok()
+        );
+        assert!(
+            check(ProviderId::OpenCode, &["-y"]).is_ok(),
+            "-y is Gemini's yolo only"
+        );
+        let ok = check_launch_config(ProviderId::Codex, Some("C:/npm/codex.cmd"), &[]);
+        assert!(ok.is_ok());
+        let bad = check_launch_config(ProviderId::Codex, Some("C:/Windows/System32/cmd.exe"), &[]);
+        assert!(bad.is_err());
+    }
 }

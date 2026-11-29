@@ -149,10 +149,18 @@ pub fn write_json(w: &mut impl Write, kind: u8, v: &impl Serialize) -> io::Resul
 }
 
 pub fn read_frame(r: &mut impl Read) -> io::Result<(u8, Vec<u8>)> {
+    read_frame_max(r, MAX_FRAME)
+}
+
+/// Largest first frame (`HELLO`) accepted before the client is authenticated (B.7).
+pub const MAX_HELLO_FRAME: usize = 4 * 1024;
+
+/// [`read_frame`] with a smaller size limit (used before authentication).
+pub fn read_frame_max(r: &mut impl Read, max: usize) -> io::Result<(u8, Vec<u8>)> {
     let mut head = [0u8; 5];
     r.read_exact(&mut head)?;
     let len = u32::from_le_bytes([head[1], head[2], head[3], head[4]]) as usize;
-    if len > MAX_FRAME {
+    if len > max {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "frame too large",

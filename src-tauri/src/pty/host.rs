@@ -212,13 +212,42 @@ pub fn serve(
 
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
+        // Connections still in their handshake are limited (B.7): an unauthenticated peer
+        // cannot pile up threads.
+        if PENDING.fetch_add(1, Ordering::SeqCst) >= MAX_PENDING {
+            PENDING.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
         let host = host.clone();
-        let _ = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("host-conn".into())
             .spawn(move || host.handle(stream));
+        if spawned.is_err() {
+            PENDING.fetch_sub(1, Ordering::SeqCst);
+        }
     }
     drop(lock);
     Ok(())
+}
+
+/// Connections that have not completed their handshake yet.
+static PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+const MAX_PENDING: usize = 16;
+
+/// Releases a [`PENDING`] slot once the handshake is over (accepted or not).
+struct PendingSlot(bool);
+impl PendingSlot {
+    fn release(&mut self) {
+        if !self.0 {
+            self.0 = true;
+            PENDING.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+impl Drop for PendingSlot {
+    fn drop(&mut self) {
+        self.release();
+    }
 }
 
 impl Host {
@@ -273,6 +302,7 @@ impl Host {
     }
 
     fn handle(self: Arc<Self>, stream: TcpStream) {
+        let mut pending = PendingSlot(false);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
         let _ = stream.set_nodelay(true);
@@ -280,7 +310,7 @@ impl Host {
             Ok(r) => r,
             Err(_) => return,
         };
-        let hello: Hello = match read_frame(&mut reader) {
+        let hello: Hello = match protocol::read_frame_max(&mut reader, protocol::MAX_HELLO_FRAME) {
             Ok((HELLO, p)) => match protocol::parse(&p) {
                 Ok(h) => h,
                 Err(_) => return,
@@ -291,6 +321,7 @@ impl Host {
             log::warn!("client rejected: bad token");
             return;
         }
+        pending.release();
         let _ = reader.set_read_timeout(None);
         let conn_id = self.next_conn.fetch_add(1, Ordering::Relaxed);
         let writer = Arc::new(Mutex::new(stream));

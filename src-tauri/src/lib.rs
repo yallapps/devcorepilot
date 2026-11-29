@@ -79,6 +79,17 @@ pub fn run() {
             };
             std::fs::create_dir_all(&data_dir)?;
             let db = Arc::new(db::Database::open(&data_dir.join("devcorepilot.db"))?);
+            // Terminal output, generated agent settings and the database are private to the
+            // user (B.7). Windows: the per-user AppData ACL already does this.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if let Err(e) =
+                    std::fs::set_permissions(&data_dir, std::fs::Permissions::from_mode(0o700))
+                {
+                    log::warn!("could not restrict the data folder permissions: {e}");
+                }
+            }
             let setting = |key: &str, default: bool| {
                 db.with(|c| db::repo::setting_get(c, key))
                     .ok()

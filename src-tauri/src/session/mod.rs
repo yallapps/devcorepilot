@@ -538,6 +538,10 @@ impl SessionManager {
             let sh = providers::shell::find(rec.shell.as_deref().unwrap_or_default())?;
             (PathBuf::from(sh.program), sh.args)
         } else {
+            // Checked again at launch: a value stored by an older version, an imported setting
+            // or a direct database edit must not bypass the rule (B.7).
+            providers::check_launch_config(provider, cfg.custom_path.as_deref(), &cfg.extra_args)
+                .map_err(AppError::Validation)?;
             let (exe, _) = detect::resolve_executable(
                 adapter.info().executable_name,
                 cfg.custom_path.as_deref(),
@@ -607,6 +611,9 @@ impl SessionManager {
             .collect();
 
         let (program, prefix) = detect::spawn_target(&spec.program);
+        if detect::is_cmd_fallback(&prefix) {
+            detect::check_cmd_safe(&spec.args).map_err(AppError::Validation)?;
+        }
         let spawn_spec = SpawnSpec {
             program: program.to_string_lossy().into_owned(),
             args: prefix.iter().chain(spec.args.iter()).cloned().collect(),

@@ -257,7 +257,7 @@ fn new_ui_readopts_running_session_and_records_exit() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(exe),
+                custom_path: Some(crate::providers::test_agent_copy(&exe)),
                 extra_args: args,
                 enabled: true,
             },
@@ -357,7 +357,7 @@ fn exit_while_ui_closed_is_recorded_without_notification() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(exe),
+                custom_path: Some(crate::providers::test_agent_copy(&exe)),
                 extra_args: args,
                 enabled: true,
             },
@@ -430,7 +430,7 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(exe),
+                custom_path: Some(crate::providers::test_agent_copy(&exe)),
                 extra_args: args,
                 enabled: true,
             },
@@ -494,9 +494,10 @@ fn host_asks_the_ui_for_turn_end_delivery() {
     }));
     let hook = ui.hook_endpoint().unwrap();
     let mut s = std::net::TcpStream::connect(("127.0.0.1", hook.port)).unwrap();
+    let sid = id();
     let msg = crate::hooks::HookMessage {
-        token: hook.token.clone(),
-        session: id(),
+        token: crate::hooks::session_token(&hook.token, &sid),
+        session: sid,
         provider: "claude-code".into(),
         payload: serde_json::json!({ "hook_event_name": "Stop" }),
         want_reply: true,

