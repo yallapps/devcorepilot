@@ -92,11 +92,12 @@
 - **Launch at login** (opt-in): starts DevCorePilot hidden in the tray.
 - Automatic reconnection to the session host if the connection drops; terminal views re-attach.
 - Single instance per profile; `DEVCOREPILOT_DATA_DIR` selects an isolated profile (tests, portable use).
-- `docs/COMPETITIVE_ANALYSIS.md` and a prioritized plan.
+- A prioritized plan (see the roadmap).
 - Live smoke test: `DCP_SMOKE_HOST=1` runs a real agent through the real host, disconnects the UI during a turn and
   verifies re-adoption and replay.
 
 ### Changed
+- Released as free software under GPL-3.0-only (`LICENSE`).
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
 - TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-030 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,

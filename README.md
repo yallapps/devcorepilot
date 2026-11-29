@@ -78,7 +78,6 @@ the UI is driven end to end without touching your real data.
 - [Technical decisions](docs/TECHNICAL_DECISIONS.md)
 - [Provider capabilities](docs/PROVIDER_CAPABILITIES.md) — what each CLI officially supports, and what DevCorePilot relies on
 - [Roadmap & feature matrix](docs/ROADMAP.md)
-- [Competitive analysis & plan](docs/COMPETITIVE_ANALYSIS.md)
 - [Changelog](CHANGELOG.md)
 - [Release, signing & notarization](docs/RELEASE.md)
 
@@ -114,4 +113,10 @@ No telemetry, no account, no upload. Data lives in the OS app-data folder
 (`com.yallapps.devcorepilot`). DevCorePilot never reads provider credentials — it only checks
 whether they exist.
 
-© 2026 YallApps. All rights reserved.
+## License
+
+DevCorePilot is free software, released under the [GNU General Public License v3.0](LICENSE)
+(GPL-3.0-only). You may use, study, share and modify it; versions you distribute must stay under the
+same license, with their source code.
+
+© 2026 YallApps.

@@ -48,7 +48,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 
 ## Next
 
-Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
+Prioritized plan:
 
 1. Live check of the Codex hooks once trusted in `/hooks` (approval state, session id, Stop delivery); then `PostModelRequest` token usage (sub-fields undocumented: observe first).
 2. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).

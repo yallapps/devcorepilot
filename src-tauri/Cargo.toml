@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "DevCorePilot — The Ultimate AI Coding Workspace"
 authors = ["YallApps"]
 edition = "2024"
-license = "Proprietary"
+license = "GPL-3.0-only"
 
 [lib]
 # The `_lib` suffix avoids a name clash between lib and bin on Windows (cargo#8519).
