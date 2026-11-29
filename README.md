@@ -29,7 +29,7 @@ organized — with no account and no cloud backend.
 | Project memory | Architecture, conventions, decisions, dependencies, issues, instructions — edit, export, delete |
 | Usage & quotas | Claude Code 5-hour / 7-day quota bar, consumption by session / day / project / model (cost labelled as a client estimate), optional queue pause at a ceiling — from the documented status line data, your own status line kept |
 | Analytics | Sessions and agent run time per day / provider / project — measured only, no invented tokens or costs |
-| Desktop | Tray, Hide vs Quit (keep or stop sessions) vs Stop all, launch at login, single instance, native notifications, dark & light themes, shortcuts |
+| Desktop | Tray, Hide vs Quit (keep or stop sessions) vs Stop all, launch at login, single instance, native notifications (click opens the session, sound, per-session mute, grouping), dark & light themes, shortcuts |
 
 ## Requirements
 

@@ -164,6 +164,11 @@ export function onQuitRequested(cb: () => void): Promise<UnlistenFn> {
   return listen("quit-requested", () => cb());
 }
 
+/** A notification was clicked: open the session it is about (null for a general one). */
+export function onOpenSession(cb: (sessionId: string | null) => void): Promise<UnlistenFn> {
+  return listen<string | null>("open-session", (e) => cb(e.payload));
+}
+
 /** AI memories were created, edited or deleted. */
 export function onMemoryUpdated(cb: () => void): Promise<UnlistenFn> {
   return listen("memory-updated", () => cb());

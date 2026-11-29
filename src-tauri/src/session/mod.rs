@@ -47,6 +47,10 @@ pub const PARENT_SESSION_MARKERS: &[&str] = &[
 pub trait SessionSink: Send + Sync {
     fn session_updated(&self, rec: &SessionRecord);
     fn notify(&self, kind: NotificationKind, title: &str, body: &str);
+    /// Same, about one session (lets the UI open it when the notification is clicked).
+    fn notify_session(&self, kind: NotificationKind, _session_id: &str, title: &str, body: &str) {
+        self.notify(kind, title, body);
+    }
     /// The PTY backend was replaced (host reconnection): terminal views must re-attach.
     fn backend_changed(&self) {}
     /// New usage or quota data was recorded (measured, from the provider).
@@ -949,7 +953,7 @@ impl SessionManager {
                         .unwrap_or_else(|| "The turn failed".into()),
                 ),
             };
-            self.sink.notify(kind, &title, &body);
+            self.sink.notify_session(kind, id, &title, &body);
         }
     }
 
@@ -1014,14 +1018,19 @@ impl SessionManager {
         let title = format!("{display} · {}", run.name);
         if !notify {
         } else if status == "failed" {
-            self.sink.notify(
+            self.sink.notify_session(
                 NotificationKind::SessionFailed,
+                id,
                 &title,
                 &format!("The process exited with code {}", code.unwrap_or(-1)),
             );
         } else if !stopped_by_user {
-            self.sink
-                .notify(NotificationKind::SessionFinished, &title, "Session ended");
+            self.sink.notify_session(
+                NotificationKind::SessionFinished,
+                id,
+                &title,
+                "Session ended",
+            );
         }
     }
 

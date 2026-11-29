@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ProviderMark, StatusBadge } from "../components/badges";
 import { QueuePanel } from "../components/sessions/QueuePanel";
-import { SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
+import { MuteButton, SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
 import { TerminalView } from "../components/terminal/TerminalView";
 import { Button, ConfirmDialog, EmptyState, IconButton, Tooltip } from "../components/ui";
 import { api } from "../lib/api";
@@ -130,6 +130,7 @@ function PaneView({ index }: { index: number }) {
                   <Square />
                 </IconButton>
               )}
+              <MuteButton sessionId={session.id} />
               <SessionMenu session={session} />
               <IconButton label="Close panel (session keeps running)" onClick={() => closePane(index)}>
                 <X />

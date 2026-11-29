@@ -2,6 +2,8 @@ import {
   Archive,
   ArchiveRestore,
   ArrowRightLeft,
+  Bell,
+  BellOff,
   MoreHorizontal,
   Pencil,
   Play,
@@ -17,7 +19,7 @@ import type { Session } from "../../lib/types";
 import { sessionLifecycle } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { HandoffDialog } from "./HandoffDialog";
-import { Button, ConfirmDialog, Dialog, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
+import { Button, ConfirmDialog, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
 
 export function useSessionCommands() {
   const { upsertSession, dropSession, openInWorkspace, toast } = useApp();
@@ -109,6 +111,28 @@ export function SessionPrimaryAction({ session, size = "sm" }: { session: Sessio
   return null;
 }
 
+/** Per-session notification mute (setting `notifications.muted.<id>`, read by the backend). */
+export function useSessionMute(sessionId: string): [boolean, (v: boolean) => Promise<void>] {
+  const muted = useApp((s) => s.settings[`notifications.muted.${sessionId}`] === true);
+  const setSetting = useApp((s) => s.setSetting);
+  return [muted, (v: boolean) => setSetting(`notifications.muted.${sessionId}`, v)];
+}
+
+/** Bell toggle for a session's notifications. */
+export function MuteButton({ sessionId }: { sessionId: string }) {
+  const [muted, setMuted] = useSessionMute(sessionId);
+  return (
+    <IconButton
+      label={muted ? "Unmute this session's notifications" : "Mute this session's notifications"}
+      onClick={() => void setMuted(!muted)}
+      className={muted ? "text-warning" : undefined}
+      aria-pressed={muted}
+    >
+      {muted ? <BellOff /> : <Bell />}
+    </IconButton>
+  );
+}
+
 export function SessionMenu({ session }: { session: Session }) {
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
@@ -116,6 +140,7 @@ export function SessionMenu({ session }: { session: Session }) {
   const [renaming, setRenaming] = useState(false);
   const [handoff, setHandoff] = useState(false);
   const [name, setName] = useState(session.name);
+  const [muted, setMuted] = useSessionMute(session.id);
 
   return (
     <>
@@ -148,6 +173,9 @@ export function SessionMenu({ session }: { session: Session }) {
             }}
           >
             <Pencil /> Rename
+          </MenuItem>
+          <MenuItem onSelect={() => void setMuted(!muted)}>
+            {muted ? <Bell /> : <BellOff />} {muted ? "Unmute notifications" : "Mute notifications"}
           </MenuItem>
           <MenuItem onSelect={() => setHandoff(true)}>
             <ArrowRightLeft /> Hand off to {session.provider === "codex" ? "Claude Code" : "Codex"}…

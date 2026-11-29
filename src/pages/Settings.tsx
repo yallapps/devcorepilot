@@ -192,6 +192,11 @@ export function SettingsPage() {
           <Field label="Failures and crashes">{toggle("notifications.failures")}</Field>
           <Field label="Session ended">{toggle("notifications.sessionFinished")}</Field>
           <Field label="Only when DevCorePilot is not focused">{toggle("notifications.onlyWhenUnfocused")}</Field>
+          <Field label="Play a sound" hint="The system notification sound.">{toggle("notifications.sound", false)}</Field>
+          <Field label="Group notifications that arrive together" hint="Updates within 2 seconds are shown as one; clicking opens the session that needs input first.">
+            {toggle("notifications.group")}
+          </Field>
+          <p className="px-1 pt-1 text-[11px] text-fg-subtle">Clicking a notification opens its session. Mute a single session from its panel header or menu.</p>
         </Section>
 
         <MemorySettings />

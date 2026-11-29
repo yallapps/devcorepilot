@@ -3,6 +3,9 @@
 ## Unreleased — branch `feat/competitive-parity`
 
 ### Added
+- **Notifications.** Clicking a notification brings DevCorePilot back and opens the session it is about; optional
+  system sound; per-session mute (bell in the panel header and in the session menu); notifications arriving within
+  2 seconds are grouped into one summary that opens the session waiting for input first.
 - **Sessions started outside DevCorePilot.** *All sessions › Outside DevCorePilot* lists Claude conversations running
   in other terminals (`claude agents --json`, documented) and recent Claude / Codex history (read best effort from the
   providers' files, flagged as such). **Resume** continues a conversation in DevCorePilot; **Copy** opens a fork and
@@ -41,11 +44,15 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-014 to TD-019 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
+- TD-007 rewritten (session host); TD-014 to TD-020 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 67 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery), 25 frontend tests,
+- 70 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications),
+  26 frontend tests,
   clippy and rustfmt clean.
+- Notifications: live toasts read back from the Windows notification history (session title, sound enabled), a muted
+  session finishing a turn produced none, the click event opens the session in the UI. The OS banner click itself is
+  not live-verified (banners did not show on the test machine).
 - Discovery: live listing of 46 outside conversations (4 running), refused resume of a running one, resume and copy
   of test conversations through the host (measured Ready), checked in the UI via CDP.
 - Memory: live Claude Code summary (haiku, ~7 s), MCP server binary queried over stdio, memory quoted by a new session;

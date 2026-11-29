@@ -21,6 +21,8 @@ pub struct TauriSink {
     pub app: AppHandle,
     pub db: Arc<Database>,
     pub data_dir: PathBuf,
+    /// Notifications waiting to be grouped (see `notifier::GROUP_WINDOW_MS`).
+    pub pending: Arc<crate::notifier::Batcher>,
 }
 
 impl TauriSink {
@@ -73,18 +75,26 @@ impl SessionSink for TauriSink {
     }
 
     fn notify(&self, kind: NotificationKind, title: &str, body: &str) {
-        if !self.setting_bool("notifications.enabled", true) {
-            return;
-        }
-        let key = match kind {
-            NotificationKind::NeedsInput => "notifications.needsInput",
-            NotificationKind::TurnComplete => "notifications.turnComplete",
-            NotificationKind::TurnFailed | NotificationKind::SessionFailed => {
-                "notifications.failures"
-            }
-            NotificationKind::SessionFinished => "notifications.sessionFinished",
+        self.enqueue(kind, None, title, body);
+    }
+
+    fn notify_session(&self, kind: NotificationKind, session_id: &str, title: &str, body: &str) {
+        self.enqueue(kind, Some(session_id), title, body);
+    }
+}
+
+impl TauriSink {
+    /// Filter, then queue for grouping: the first notification of a burst schedules the flush.
+    fn enqueue(&self, kind: NotificationKind, session_id: Option<&str>, title: &str, body: &str) {
+        let get = |k: &str| {
+            self.db
+                .with(|c| repo::setting_get(c, k))
+                .ok()
+                .flatten()
+                .and_then(|v| v.as_bool())
         };
-        if !self.setting_bool(key, true) {
+        let filter = crate::notifier::Filter { get: &get };
+        if !filter.allows(kind, session_id) {
             return;
         }
         if self.setting_bool("notifications.onlyWhenUnfocused", true) {
@@ -97,15 +107,52 @@ impl SessionSink for TauriSink {
                 return;
             }
         }
-        if let Err(e) = self
-            .app
-            .notification()
-            .builder()
-            .title(title)
-            .body(body)
-            .show()
-        {
-            log::warn!("notification failed: {e}");
+        let note = crate::notifier::Note {
+            kind,
+            session_id: session_id.map(String::from),
+            title: title.to_string(),
+            body: body.to_string(),
+        };
+        if !self.setting_bool("notifications.group", true) {
+            show(&self.app, &self.db, &[note]);
+            return;
         }
+        if self.pending.push(note) {
+            let (app, db, pending) = (self.app.clone(), self.db.clone(), self.pending.clone());
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(
+                    crate::notifier::GROUP_WINDOW_MS,
+                ));
+                let notes = pending.take();
+                show(&app, &db, &notes);
+            });
+        }
+    }
+}
+
+/// Show one native notification for `notes`; a click opens the session it is about.
+fn show(app: &AppHandle, db: &Database, notes: &[crate::notifier::Note]) {
+    let Some(out) = crate::notifier::group(notes) else {
+        return;
+    };
+    let sound = db
+        .with(|c| repo::setting_get(c, "notifications.sound"))
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
+    let mut b = app
+        .notification()
+        .builder()
+        .title(&out.title)
+        .body(&out.body);
+    if let Some(id) = &out.session_id {
+        b = b.extra("sessionId", id);
+    }
+    if sound {
+        b = b.sound(crate::notifier::sound_name());
+    }
+    if let Err(e) = b.show() {
+        log::warn!("notification failed: {e}");
     }
 }

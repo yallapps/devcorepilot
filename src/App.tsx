@@ -5,7 +5,7 @@ import { RightPanel } from "./components/layout/RightPanel";
 import { Sidebar } from "./components/layout/Sidebar";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
-import { api, isTauri, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
+import { api, isTauri, onOpenSession, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
 import { MemoryPage } from "./pages/Memory";
 import { Dashboard } from "./pages/Dashboard";
@@ -170,11 +170,17 @@ export default function App() {
     const refreshQuota = () => void useApp.getState().refreshQuota();
     refreshQuota();
     const un3 = onUsageUpdated(refreshQuota);
+    const un4 = onOpenSession((id) => {
+      const st = useApp.getState();
+      if (id && st.sessions[id]) st.openInWorkspace(id);
+      else st.navigate({ name: "workspace" });
+    });
     const timer = window.setInterval(refreshQuota, 60_000);
     return () => {
       void un.then((f) => f());
       void un2.then((f) => f());
       void un3.then((f) => f());
+      void un4.then((f) => f());
       window.clearInterval(timer);
     };
   }, [boot, upsertSession]);

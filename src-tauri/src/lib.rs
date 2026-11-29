@@ -12,6 +12,7 @@ pub mod git;
 pub mod hooks;
 pub mod mcp;
 pub mod memory;
+pub mod notifier;
 pub mod providers;
 pub mod pty;
 pub mod session;
@@ -105,6 +106,7 @@ pub fn run() {
                 app: app.handle().clone(),
                 db: db.clone(),
                 data_dir: data_dir.clone(),
+                pending: Default::default(),
             });
             let manager = session::SessionManager::new(db.clone(), sink, backend, data_dir.clone());
             {
@@ -145,6 +147,24 @@ pub fn run() {
                 quitting: Default::default(),
                 backend_note,
             }));
+            // A click on a notification brings DevCorePilot back and opens the session it is about.
+            {
+                use tauri_plugin_notification::NotificationExt;
+                let handle = app.handle().clone();
+                let _ = app.notification().on_action(move |p| {
+                    if p.action_id() != "tap" {
+                        return;
+                    }
+                    let id = p
+                        .notification()
+                        .and_then(|n| n.extra().get("sessionId"))
+                        .and_then(|v| v.as_str())
+                        .filter(|s| commands::check_id(s).is_ok())
+                        .map(String::from);
+                    show_main(&handle);
+                    let _ = handle.emit("open-session", id);
+                });
+            }
             // Started at login with `--background`: stay in the tray.
             if !std::env::args().any(|a| a == "--background") {
                 show_main(app.handle());
