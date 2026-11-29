@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ProviderMark } from "../components/badges";
 import { Button, Card, Input, Label, PageHeader, SectionTitle, Switch } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
+import { type MessageKey, useT } from "../i18n";
 import type { ProviderId } from "../lib/types";
 import { SessionList } from "./Sessions";
 import { useApp } from "../stores/app";
@@ -23,6 +24,7 @@ function Check({ ok, label, detail }: { ok: boolean | null; label: string; detai
 }
 
 export function ProviderSetup({ id }: { id: ProviderId }) {
+  const t = useT();
   const { providers, detections, detecting, detectProviders, loadProviders, toast, info } = useApp();
   const entry = providers.find((p) => p.info.id === id);
   const det = detections[id];
@@ -42,60 +44,61 @@ export function ProviderSetup({ id }: { id: ProviderId }) {
       await api.providerConfigSet({ ...config, ...patch });
       await loadProviders();
       await detectProviders();
-      toast({ kind: "success", title: `${pinfo.displayName} configuration saved` });
+      toast({ kind: "success", title: t("settings.provider.saved", { name: pinfo.displayName }) });
     } catch (e) {
-      toast({ kind: "error", title: "Configuration not saved", body: errorMessage(e) });
+      toast({ kind: "error", title: t("settings.provider.notSaved"), body: errorMessage(e) });
     }
   };
 
   const caps = pinfo.capabilities;
+  const cap = (v: CapText | undefined) => (v === undefined ? undefined : typeof v === "string" ? v : t(v.k));
   return (
     <div className="grid gap-6 lg:grid-cols-2">
       <Card className="p-4">
-        <SectionTitle action={<Button size="sm" variant="ghost" loading={detecting} onClick={() => void detectProviders()}><RefreshCw /> Re-detect</Button>}>Installation</SectionTitle>
-        <Check ok={det ? det.installed : null} label={det?.installed ? `Installed — version ${det.version}` : det ? "Not detected" : "Detecting…"} detail={det?.path ?? det?.error ?? undefined} />
-        {det?.source && <Check ok label={`Found via ${det.source === "custom" ? "custom path" : det.source === "path" ? "PATH" : "standard install location"}`} />}
+        <SectionTitle action={<Button size="sm" variant="ghost" loading={detecting} onClick={() => void detectProviders()}><RefreshCw /> {t("settings.provider.redetect")}</Button>}>{t("settings.provider.installation")}</SectionTitle>
+        <Check ok={det ? det.installed : null} label={det?.installed ? t("settings.provider.installedVersion", { version: det.version ?? "" }) : det ? t("settings.provider.notDetected") : t("common.detecting")} detail={det?.path ?? det?.error ?? undefined} />
+        {det?.source && <Check ok label={t(det.source === "custom" ? "settings.provider.foundCustom" : det.source === "path" ? "settings.provider.foundPath" : "settings.provider.foundStandard")} />}
         <Check
           ok={det?.authConfigured ?? null}
-          label={det?.authConfigured ? "Credentials found" : "Credentials not verified"}
-          detail={det?.authConfigured ? "Managed by the CLI itself. DevCorePilot never reads or stores them." : "Sign in from the CLI (it opens its own login flow on first launch). Some platforms keep credentials in the system keychain, which DevCorePilot does not inspect."}
+          label={det?.authConfigured ? t("settings.provider.credsFound") : t("settings.provider.credsNotVerified")}
+          detail={det?.authConfigured ? t("settings.provider.credsFoundDetail") : t("settings.provider.credsNotVerifiedDetail")}
         />
         {det && !det.installed && (
           <div className="mt-3 space-y-2">
-            <div className="text-xs text-fg-muted">Install {pinfo.displayName} with one of the official methods:</div>
+            <div className="text-xs text-fg-muted">{t("settings.provider.installWith", { name: pinfo.displayName })}</div>
             {steps.map((s) => (
               <div key={s.command} className="flex items-center gap-2 rounded-md border border-border bg-bg-subtle px-2.5 py-1.5">
                 <code className="selectable flex-1 truncate font-mono text-[11.5px]">{s.command}</code>
-                <button aria-label="Copy command" className="text-fg-subtle hover:text-fg" onClick={() => void copyText(s.command)}><Copy className="size-3.5" /></button>
+                <button aria-label={t("settings.provider.copyCommand")} className="text-fg-subtle hover:text-fg" onClick={() => void copyText(s.command)}><Copy className="size-3.5" /></button>
               </div>
             ))}
           </div>
         )}
         <Button className="mt-3" size="sm" variant="ghost" onClick={() => void openUrl(pinfo.docsUrl)}>
-          <ExternalLink /> Official documentation
+          <ExternalLink /> {t("settings.provider.docs")}
         </Button>
       </Card>
 
       <Card className="p-4">
-        <SectionTitle>Configuration</SectionTitle>
+        <SectionTitle>{t("settings.provider.configuration")}</SectionTitle>
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-medium">Enabled</div>
-              <div className="text-[11px] text-fg-subtle">Allow launching {pinfo.displayName} sessions.</div>
+              <div className="text-xs font-medium">{t("settings.provider.enabled")}</div>
+              <div className="text-[11px] text-fg-subtle">{t("settings.provider.enabledHint", { name: pinfo.displayName })}</div>
             </div>
             <Switch checked={config.enabled} onCheckedChange={(v) => void save({ enabled: v })} />
           </div>
           <div>
-            <Label hint="leave empty for auto-detection">Executable path</Label>
+            <Label hint={t("settings.provider.exePathHint")}>{t("settings.provider.exePath")}</Label>
             <div className="flex gap-2">
               <Input value={path} placeholder={det?.path ?? pinfo.executableName} onChange={(e) => setPath(e.target.value)} />
               <Button
                 variant="secondary"
                 size="icon"
-                aria-label="Browse"
+                aria-label={t("settings.provider.browse")}
                 onClick={async () => {
-                  const f = await openDialog({ multiple: false, directory: false, title: `Locate ${pinfo.executableName}` });
+                  const f = await openDialog({ multiple: false, directory: false, title: t("settings.provider.locate", { name: pinfo.executableName }) });
                   if (typeof f === "string") setPath(f);
                 }}
               >
@@ -104,58 +107,63 @@ export function ProviderSetup({ id }: { id: ProviderId }) {
             </div>
           </div>
           <div>
-            <Label hint="space-separated, e.g. --model sonnet">Extra launch arguments</Label>
+            <Label hint={t("settings.provider.extraArgsHint")}>{t("settings.provider.extraArgs")}</Label>
             <Input value={args} onChange={(e) => setArgs(e.target.value)} />
-            <div className="mt-1 text-[11px] text-fg-subtle">Flags that bypass permission prompts are rejected: DevCorePilot never auto-approves agent actions.</div>
+            <div className="mt-1 text-[11px] text-fg-subtle">{t("settings.provider.extraArgsNote")}</div>
           </div>
           <Button size="sm" variant="primary" onClick={() => void save({ customPath: path.trim() || null, extraArgs: args.split(/\s+/).filter(Boolean) })}>
-            Save configuration
+            {t("settings.provider.saveConfig")}
           </Button>
         </div>
       </Card>
 
       <Card className="p-4 lg:col-span-2">
-        <SectionTitle>Supported capabilities</SectionTitle>
+        <SectionTitle>{t("settings.provider.capabilities")}</SectionTitle>
         <div className="grid gap-x-6 sm:grid-cols-2">
-          <Check ok={caps.resume} label="Resume stopped sessions" detail={capDetails[id]?.resume} />
-          <Check ok={caps.preassignedSessionId} label="Session id known at launch" detail={capDetails[id]?.id} />
-          <Check ok={caps.preciseStatus} label="Precise status (working / needs input / ready)" detail={capDetails[id]?.status} />
-          <Check ok={caps.permissionRequestEvent} label="Permission request notifications" detail={capDetails[id]?.permission} />
+          <Check ok={caps.resume} label={t("settings.provider.capResume")} detail={cap(capDetails[id]?.resume)} />
+          <Check ok={caps.preassignedSessionId} label={t("settings.provider.capId")} detail={cap(capDetails[id]?.id)} />
+          <Check ok={caps.preciseStatus} label={t("settings.provider.capStatus")} detail={cap(capDetails[id]?.status)} />
+          <Check ok={caps.permissionRequestEvent} label={t("settings.provider.capPermission")} detail={cap(capDetails[id]?.permission)} />
         </div>
       </Card>
     </div>
   );
 }
 
+/** A capability detail: a raw string (CLI command, kept as is) or a translated sentence. */
+type CapText = string | { k: MessageKey };
+const k = (key: MessageKey): CapText => ({ k: key });
+
 /** How each capability is obtained, per agent (documented options and events only). */
-const capDetails: Partial<Record<ProviderId, { resume: string; id: string; status: string; permission: string }>> = {
+const capDetails: Partial<Record<ProviderId, { resume: CapText; id: CapText; status: CapText; permission: CapText }>> = {
   "claude-code": {
     resume: "claude --resume <session-id>",
     id: "--session-id <uuid>",
-    status: "Documented hooks injected per session via --settings",
-    permission: "PermissionRequest / Notification hooks",
+    status: k("settings.provider.cap.claude.status"),
+    permission: k("settings.provider.cap.claude.permission"),
   },
   codex: {
     resume: "codex resume <SESSION_ID>",
-    id: "Captured from the turn-complete notification, or from the session file (best effort)",
-    status: "Only turn completion is reported; other states are estimated",
-    permission: "Install DevCorePilot's Codex hooks below, then trust them in Codex (/hooks)",
+    id: k("settings.provider.cap.codex.id"),
+    status: k("settings.provider.cap.codex.status"),
+    permission: k("settings.provider.cap.codex.permission"),
   },
   gemini: {
     resume: "gemini --resume <session-id>",
-    id: "Reported by the SessionStart hook",
-    status: "Documented hooks, through a settings file for this session only (GEMINI_CLI_SYSTEM_SETTINGS_PATH)",
-    permission: "Notification hook (ToolPermission)",
+    id: k("settings.provider.cap.gemini.id"),
+    status: k("settings.provider.cap.gemini.status"),
+    permission: k("settings.provider.cap.gemini.permission"),
   },
   opencode: {
     resume: "opencode --session <id> (copy: --fork)",
-    id: "Reported by DevCorePilot's plugin once the first message is sent",
-    status: "Documented plugin events (session.status / session.idle), plugin loaded for this session only",
-    permission: "permission.updated event (observed only, never answered)",
+    id: k("settings.provider.cap.opencode.id"),
+    status: k("settings.provider.cap.opencode.status"),
+    permission: k("settings.provider.cap.opencode.permission"),
   },
 };
 
 export function ProviderPage({ id }: { id: ProviderId }) {
+  const t = useT();
   const { providers, openNewSession, detections } = useApp();
   const entry = providers.find((p) => p.info.id === id);
   const [tab, setTab] = useState<"sessions" | "setup">("sessions");
@@ -167,15 +175,15 @@ export function ProviderPage({ id }: { id: ProviderId }) {
         subtitle={
           <span className="flex items-center gap-2">
             <ProviderMark provider={id} size={16} />
-            {detections[id]?.installed ? `v${detections[id]?.version}` : "Not installed"}
+            {detections[id]?.installed ? `v${detections[id]?.version}` : t("common.notInstalled")}
             <span className="mx-1 text-fg-subtle">·</span>
-            <button className={tab === "sessions" ? "text-fg" : "text-fg-subtle hover:text-fg"} onClick={() => setTab("sessions")}>Sessions</button>
-            <button className={tab === "setup" ? "text-fg" : "text-fg-subtle hover:text-fg"} onClick={() => setTab("setup")}>Setup</button>
+            <button className={tab === "sessions" ? "text-fg" : "text-fg-subtle hover:text-fg"} onClick={() => setTab("sessions")}>{t("settings.provider.tabSessions")}</button>
+            <button className={tab === "setup" ? "text-fg" : "text-fg-subtle hover:text-fg"} onClick={() => setTab("setup")}>{t("settings.provider.tabSetup")}</button>
           </span>
         }
         actions={
           <Button variant="primary" disabled={!detections[id]?.installed} onClick={() => openNewSession({ provider: id })}>
-            <Plus /> New {entry?.info.displayName} session
+            <Plus /> {t("settings.provider.newSession", { name: entry?.info.displayName ?? "" })}
           </Button>
         }
       />
@@ -183,7 +191,7 @@ export function ProviderPage({ id }: { id: ProviderId }) {
         {tab === "setup" ? (
           <div className="px-8 py-6"><ProviderSetup id={id} /></div>
         ) : (
-          <SessionList provider={id} title={`${entry?.info.displayName ?? ""} sessions`} />
+          <SessionList provider={id} title={t("settings.provider.sessionsTitle", { name: entry?.info.displayName ?? "" })} />
         )}
       </div>
     </div>

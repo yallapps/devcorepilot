@@ -1,4 +1,5 @@
 import { FolderOpen, GitBranch, Pin } from "lucide-react";
+import { useT } from "../../i18n";
 import type { Session } from "../../lib/types";
 import { basename, cn, relativeTime, SESSION_COLORS } from "../../lib/utils";
 import { useApp } from "../../stores/app";
@@ -6,6 +7,7 @@ import { ProviderMark, StatusBadge } from "../badges";
 import { SessionMenu, SessionPrimaryAction } from "./SessionActions";
 
 export function SessionRow({ session, showProject = true }: { session: Session; showProject?: boolean }) {
+  const t = useT();
   const { projects, selectSession, selectedSessionId, openInWorkspace } = useApp();
   const project = projects.find((p) => p.id === session.projectId);
   const selected = selectedSessionId === session.id;
@@ -26,10 +28,10 @@ export function SessionRow({ session, showProject = true }: { session: Session; 
         <ProviderMark provider={session.provider} size={22} />
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            {session.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label="Pinned" />}
+            {session.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label={t("sessions.card.pinned")} />}
             <span className="truncate text-[13px] font-medium text-fg">{session.name}</span>
             <StatusBadge session={session} />
-            {session.archived && <span className="text-[10px] uppercase tracking-wide text-fg-subtle">archived</span>}
+            {session.archived && <span className="text-[10px] uppercase tracking-wide text-fg-subtle">{t("sessions.card.archived")}</span>}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-3 text-[11px] text-fg-subtle">
             {showProject && (
@@ -40,7 +42,7 @@ export function SessionRow({ session, showProject = true }: { session: Session; 
             )}
             {session.worktreePath && (
               <span className="flex items-center gap-1">
-                <GitBranch className="size-3" /> worktree
+                <GitBranch className="size-3" /> {t("sessions.card.worktree")}
               </span>
             )}
             <span>{relativeTime(session.lastActivityAt ?? session.createdAt)}</span>

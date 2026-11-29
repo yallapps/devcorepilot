@@ -1,5 +1,6 @@
 import { CalendarClock, Check, FolderTree, Plus, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT, type MessageKey, dateLocale } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
 import type { BroadcastResult, ScheduledPrompt, Session, SessionColor, SessionGroup } from "../../lib/types";
 import { cn, SESSION_COLORS } from "../../lib/utils";
@@ -24,12 +25,13 @@ export function flattenGroups(groups: SessionGroup[]): { group: SessionGroup; de
 }
 
 export function ColorPicker({ value, onChange }: { value: SessionColor | null; onChange: (c: SessionColor | null) => void }) {
+  const t = useT();
   return (
-    <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Color">
+    <div className="flex items-center gap-1.5" role="radiogroup" aria-label={t("sessions.org.color")}>
       <button
         role="radio"
         aria-checked={value == null}
-        aria-label="No color"
+        aria-label={t("sessions.org.noColor")}
         onClick={() => onChange(null)}
         className={cn("size-5 rounded-full border border-border-strong", value == null && "ring-2 ring-accent ring-offset-1 ring-offset-bg")}
       />
@@ -50,6 +52,7 @@ export function ColorPicker({ value, onChange }: { value: SessionColor | null; o
 
 /** Group, color and pin of one session, plus creating groups and sub-groups. */
 export function OrganizeDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const t = useT();
   const { upsertSession, toast } = useApp();
   const [groups, setGroups] = useState<SessionGroup[]>([]);
   const [newGroup, setNewGroup] = useState("");
@@ -61,37 +64,37 @@ export function OrganizeDialog({ session, onClose }: { session: Session; onClose
       const s = await f();
       upsertSession({ ...s, live: session.live });
     } catch (e) {
-      toast({ kind: "error", title: "Not changed", body: errorMessage(e) });
+      toast({ kind: "error", title: t("sessions.org.notChanged"), body: errorMessage(e) });
     }
   };
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={`Organize “${session.name}”`} width="max-w-lg" footer={<Button onClick={onClose}>Done</Button>}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("sessions.org.title", { name: session.name })} width="max-w-lg" footer={<Button onClick={onClose}>{t("sessions.org.done")}</Button>}>
       <div className="space-y-4 text-xs">
         <label className="flex items-center justify-between">
-          <span className="text-[13px]">Pinned (shown first)</span>
+          <span className="text-[13px]">{t("sessions.org.pinned")}</span>
           <Switch checked={session.pinned} onCheckedChange={(v) => void run(() => api.sessionSetPinned(session.id, v))} />
         </label>
         <div className="flex items-center justify-between">
-          <span className="text-[13px]">Color</span>
+          <span className="text-[13px]">{t("sessions.org.color")}</span>
           <ColorPicker value={session.color} onChange={(c) => void run(() => api.sessionSetColor(session.id, c))} />
         </div>
         <div>
-          <div className="mb-1 text-[13px]">Group</div>
-          <Select className="w-full" value={session.groupId ?? ""} onChange={(e) => void run(() => api.sessionSetGroup(session.id, e.target.value || null))} aria-label="Group">
-            <option value="">No group</option>
+          <div className="mb-1 text-[13px]">{t("sessions.org.group")}</div>
+          <Select className="w-full" value={session.groupId ?? ""} onChange={(e) => void run(() => api.sessionSetGroup(session.id, e.target.value || null))} aria-label={t("sessions.org.group")}>
+            <option value="">{t("sessions.org.noGroup")}</option>
             {flattenGroups(groups).map(({ group, depth }) => (
               <option key={group.id} value={group.id}>{"  ".repeat(depth * 2)}{group.name}</option>
             ))}
           </Select>
         </div>
         <div className="rounded-md border border-border p-2.5">
-          <div className="mb-1.5 flex items-center gap-1.5 font-medium"><FolderTree className="size-3.5" /> New group</div>
+          <div className="mb-1.5 flex items-center gap-1.5 font-medium"><FolderTree className="size-3.5" /> {t("sessions.org.newGroup")}</div>
           <div className="flex gap-2">
-            <Input value={newGroup} maxLength={100} placeholder="Name" onChange={(e) => setNewGroup(e.target.value)} />
-            <Select className="w-44" value={parent} onChange={(e) => setParent(e.target.value)} aria-label="Parent group">
-              <option value="">Top level</option>
+            <Input value={newGroup} maxLength={100} placeholder={t("sessions.org.namePlaceholder")} onChange={(e) => setNewGroup(e.target.value)} />
+            <Select className="w-44" value={parent} onChange={(e) => setParent(e.target.value)} aria-label={t("sessions.org.parentGroup")}>
+              <option value="">{t("sessions.org.topLevel")}</option>
               {flattenGroups(groups).map(({ group, depth }) => (
-                <option key={group.id} value={group.id}>{"  ".repeat(depth * 2)}inside {group.name}</option>
+                <option key={group.id} value={group.id}>{"  ".repeat(depth * 2)}{t("sessions.org.inside", { name: group.name })}</option>
               ))}
             </Select>
             <Button
@@ -104,11 +107,11 @@ export function OrganizeDialog({ session, onClose }: { session: Session; onClose
                   await load();
                   await run(() => api.sessionSetGroup(session.id, g.id));
                 } catch (e) {
-                  toast({ kind: "error", title: "Group not created", body: errorMessage(e) });
+                  toast({ kind: "error", title: t("sessions.org.groupNotCreated"), body: errorMessage(e) });
                 }
               }}
             >
-              <Plus /> Add
+              <Plus /> {t("sessions.org.add")}
             </Button>
           </div>
         </div>
@@ -119,6 +122,7 @@ export function OrganizeDialog({ session, onClose }: { session: Session; onClose
 
 /** Send one prompt to several running sessions; never sent to an agent that is not measured-Ready. */
 export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const t = useT();
   const { sessions, toast } = useApp();
   const live = selectSessionsSorted(sessions).filter((s) => s.live);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -141,11 +145,11 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Queue a prompt in several sessions"
+      title={t("sessions.bc.title")}
       width="max-w-xl"
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>{t("common.close")}</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -155,21 +159,21 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
               try {
                 setResults(await api.broadcastPrompt([...picked], text));
               } catch (e) {
-                toast({ kind: "error", title: "Not queued", body: errorMessage(e) });
+                toast({ kind: "error", title: t("sessions.bc.notQueued"), body: errorMessage(e) });
               } finally {
                 setBusy(false);
               }
             }}
           >
-            Queue in {picked.size}
+            {t("sessions.bc.queueIn", { n: picked.size })}
           </Button>
         </>
       }
     >
       <div className="space-y-3 text-xs">
-        <Textarea rows={4} value={text} maxLength={20000} placeholder="Prompt added to the queue of every selected session" onChange={(e) => setText(e.target.value)} aria-label="Prompt" />
+        <Textarea rows={4} value={text} maxLength={20000} placeholder={t("sessions.bc.promptPlaceholder")} onChange={(e) => setText(e.target.value)} aria-label={t("sessions.bc.prompt")} />
         <div className="max-h-64 overflow-y-auto rounded-md border border-border">
-          {live.length === 0 && <div className="p-3 text-fg-subtle">No running session.</div>}
+          {live.length === 0 && <div className="p-3 text-fg-subtle">{t("sessions.bc.noRunning")}</div>}
           {live.map((s) => {
             const r = results?.find((x) => x.sessionId === s.id);
             return (
@@ -177,7 +181,7 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
                 <input type="checkbox" checked={picked.has(s.id)} onChange={() => toggle(s.id)} aria-label={s.name} />
                 <ProviderMark provider={s.provider} size={14} />
                 <span className="flex-1 truncate">{s.name}</span>
-                <span className="text-fg-subtle">{s.status}{s.statusConfidence === "estimated" ? " (estimated)" : ""}</span>
+                <span className="text-fg-subtle">{t(`status.${s.status}` as MessageKey)}{s.statusConfidence === "estimated" ? ` ${t("sessions.bc.estimated")}` : ""}</span>
                 {r && (
                   <span className={cn("ml-2", r.outcome === "queued" ? "text-success" : "text-danger")} title={r.message ?? undefined}>
                     {r.outcome}
@@ -188,8 +192,7 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
           })}
         </div>
         <p className="text-[11px] text-fg-subtle">
-          The prompt is added to each session's queue, marked for turn-end delivery: a Claude Code agent receives it when it finishes its current turn,
-          through its documented Stop hook (nothing is typed). Idle agents and Codex sessions keep it in the queue until you send it from their panel.
+          {t("sessions.bc.help")}
         </p>
       </div>
     </Dialog>
@@ -198,6 +201,7 @@ export function BroadcastDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
 /** Scheduled prompts of one session. */
 export function ScheduleDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const t = useT();
   const toast = useApp((s) => s.toast);
   const [items, setItems] = useState<ScheduledPrompt[]>([]);
   const [body, setBody] = useState("");
@@ -210,15 +214,15 @@ export function ScheduleDialog({ session, onClose }: { session: Session; onClose
   const load = () => api.scheduleList(session.id).then(setItems, () => {});
   useEffect(() => void load(), []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={`Scheduled prompts — ${session.name}`} width="max-w-xl" footer={<Button onClick={onClose}>Done</Button>}>
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("sessions.sch.title", { name: session.name })} width="max-w-xl" footer={<Button onClick={onClose}>{t("sessions.org.done")}</Button>}>
       <div className="space-y-3 text-xs">
-        <Textarea rows={3} value={body} maxLength={20000} placeholder="Prompt to send" onChange={(e) => setBody(e.target.value)} aria-label="Scheduled prompt" />
+        <Textarea rows={3} value={body} maxLength={20000} placeholder={t("sessions.sch.promptPlaceholder")} onChange={(e) => setBody(e.target.value)} aria-label={t("sessions.sch.prompt")} />
         <div className="flex gap-2">
-          <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="When" />
-          <Select className="w-40" value={repeat} onChange={(e) => setRepeat(e.target.value as ScheduledPrompt["repeat"])} aria-label="Repeat">
-            <option value="once">Once</option>
-            <option value="daily">Every day</option>
-            <option value="weekdays">Weekdays</option>
+          <Input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label={t("sessions.sch.when")} />
+          <Select className="w-40" value={repeat} onChange={(e) => setRepeat(e.target.value as ScheduledPrompt["repeat"])} aria-label={t("sessions.sch.repeat")}>
+            <option value="once">{t("sessions.sch.once")}</option>
+            <option value="daily">{t("sessions.sch.daily")}</option>
+            <option value="weekdays">{t("sessions.sch.weekdays")}</option>
           </Select>
           <Button
             size="sm"
@@ -230,25 +234,25 @@ export function ScheduleDialog({ session, onClose }: { session: Session; onClose
                 setBody("");
                 await load();
               } catch (e) {
-                toast({ kind: "error", title: "Not scheduled", body: errorMessage(e) });
+                toast({ kind: "error", title: t("sessions.sch.notScheduled"), body: errorMessage(e) });
               }
             }}
           >
-            <CalendarClock /> Schedule
+            <CalendarClock /> {t("sessions.sch.schedule")}
           </Button>
         </div>
         <p className="text-[11px] text-fg-subtle">
-          At the chosen time (while DevCorePilot runs) the prompt is added to this session's queue, marked for turn-end delivery, and you get a notification. It is never typed into the terminal by itself.
+          {t("sessions.sch.help")}
         </p>
         <div className="rounded-md border border-border">
-          {items.length === 0 && <div className="p-3 text-fg-subtle">Nothing scheduled.</div>}
+          {items.length === 0 && <div className="p-3 text-fg-subtle">{t("sessions.sch.nothing")}</div>}
           {items.map((p) => (
             <div key={p.id} className="flex items-center gap-2 border-b border-border px-3 py-2 last:border-b-0">
-              <span className="w-20 shrink-0 text-fg-subtle">{p.status === "pending" ? p.repeat : p.status === "sent" ? "queued" : p.status}</span>
+              <span className="w-20 shrink-0 text-fg-subtle">{p.status === "pending" ? t(`sessions.sch.${p.repeat}` as MessageKey) : p.status === "sent" ? t("sessions.sch.queued") : p.status}</span>
               <span className="flex-1 truncate">{p.body}</span>
-              <span className="shrink-0 text-fg-subtle">{new Date(p.status === "pending" ? p.nextRunAt : (p.lastRunAt ?? p.nextRunAt)).toLocaleString()}</span>
+              <span className="shrink-0 text-fg-subtle">{new Date(p.status === "pending" ? p.nextRunAt : (p.lastRunAt ?? p.nextRunAt)).toLocaleString(dateLocale())}</span>
               {p.status === "pending" ? (
-                <IconButton label="Cancel" onClick={async () => { await api.scheduleCancel(p.id); await load(); }}><Trash2 /></IconButton>
+                <IconButton label={t("common.cancel")} onClick={async () => { await api.scheduleCancel(p.id); await load(); }}><Trash2 /></IconButton>
               ) : (
                 p.status === "sent" && <Check className="size-3.5 text-success" />
               )}
@@ -262,11 +266,12 @@ export function ScheduleDialog({ session, onClose }: { session: Session; onClose
 
 /** Markdown export with a printable view (Print → “Save as PDF”). */
 export function ExportDialog({ session, onClose }: { session: Session; onClose: () => void }) {
+  const t = useT();
   const toast = useApp((s) => s.toast);
   const [md, setMd] = useState<string | null>(null);
   useEffect(() => {
-    api.sessionExportMarkdown(session.id).then(setMd, (e) => toast({ kind: "error", title: "Export failed", body: errorMessage(e) }));
-  }, [session.id, toast]);
+    api.sessionExportMarkdown(session.id).then(setMd, (e) => toast({ kind: "error", title: t("sessions.exp.failed"), body: errorMessage(e) }));
+  }, [session.id, toast]); // eslint-disable-line react-hooks/exhaustive-deps
   const print = () => {
     document.body.classList.add("printing");
     window.print();
@@ -276,12 +281,12 @@ export function ExportDialog({ session, onClose }: { session: Session; onClose: 
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title="Export session"
+      title={t("sessions.exp.title")}
       width="max-w-3xl"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Close</Button>
-          <Button onClick={print} disabled={!md}>Print / Save as PDF…</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.close")}</Button>
+          <Button onClick={print} disabled={!md}>{t("sessions.exp.print")}</Button>
           <Button
             variant="primary"
             disabled={!md}
@@ -291,13 +296,13 @@ export function ExportDialog({ session, onClose }: { session: Session; onClose: 
               if (!path) return;
               try {
                 await api.sessionExportFile(session.id, path);
-                toast({ kind: "success", title: "Exported", body: path });
+                toast({ kind: "success", title: t("sessions.exp.exported"), body: path });
               } catch (e) {
-                toast({ kind: "error", title: "Export failed", body: errorMessage(e) });
+                toast({ kind: "error", title: t("sessions.exp.failed"), body: errorMessage(e) });
               }
             }}
           >
-            Save Markdown…
+            {t("sessions.exp.saveMd")}
           </Button>
         </>
       }

@@ -8,7 +8,19 @@
   choice. Queue auto-send is removed; broadcast and scheduled prompts are added to the session queue; queued prompts
   are typed only when you click **Type next now**.
 
+### Security
+- Independent review of the attack surface and fixes (B.7, see `SECURITY.md`): each session gets its own hook token,
+  so one agent cannot report events for or take the queued prompts of another; options that make an agent approve
+  actions on its own are refused in any spelling, when saved and again at every launch, and a custom executable must
+  be the agent's own program; `.cmd` launchers that must go through `cmd.exe` refuse text it would interpret; local
+  servers limit unauthenticated connections; the data folder is private on macOS / Linux; git never runs a
+  repository's `core.fsmonitor`; a project's own Claude status line is no longer run by DevCorePilot; links open
+  only for http(s); SQLite upgraded (RUSTSEC-2026-0459).
+
 ### Added
+- **Français.** The whole interface is available in English and French (Settings › Appearance › Language: system,
+  English or Français), applied immediately; native notifications and the tray menu follow, and dates use the
+  chosen language. Messages coming from the Rust core (errors) stay in English for now.
 - **Gemini CLI and OpenCode.** Two more agents, detected and launched like Claude Code and Codex: first prompt,
   resume (and copy for OpenCode), statuses measured from documented hooks (Gemini) or plugin events (OpenCode)
   loaded for DevCorePilot's sessions only — the user's own settings files are never modified. They appear in the
@@ -87,13 +99,13 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-028 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-030 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 96 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
-  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value, real cmd / sh terminal sessions, Gemini CLI / OpenCode launch and event mapping, the real OpenCode plugin run under Node),
-  46 frontend tests,
+- 101 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value, real cmd / sh terminal sessions, Gemini CLI / OpenCode launch and event mapping, the real OpenCode plugin run under Node, per-session hook tokens, refused launch options, cmd.exe fallback),
+  49 frontend tests (including translation completeness),
   clippy and rustfmt clean.
 - Terminals: live via the real UI on Windows — PowerShell, cmd, WSL and Git Bash started in the project folder; a
   PowerShell session kept its state across quit (keep running) → relaunch, re-attached through the session host.

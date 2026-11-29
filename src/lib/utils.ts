@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { tr, dateLocale } from "../i18n";
 import type { AgentId, ProviderId, Session, SessionColor, SessionStatus } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -23,15 +24,15 @@ export function relativeTime(iso: string | null | undefined, now = Date.now()): 
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return "—";
   const s = Math.round((now - t) / 1000);
-  if (s < 5) return "just now";
-  if (s < 60) return `${s}s ago`;
+  if (s < 5) return tr("time.justNow");
+  if (s < 60) return tr("time.secondsAgo", { n: s });
   const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
+  if (m < 60) return tr("time.minutesAgo", { n: m });
   const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
+  if (h < 24) return tr("time.hoursAgo", { n: h });
   const d = Math.round(h / 24);
-  if (d < 30) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
+  if (d < 30) return tr("time.daysAgo", { n: d });
+  return new Date(iso).toLocaleDateString(dateLocale());
 }
 
 export function formatDuration(totalSecs: number): string {
@@ -48,20 +49,39 @@ export const providerMeta: Record<ProviderId, { label: string; short: string; co
   codex: { label: "Codex", short: "Codex", color: "var(--codex)" },
   gemini: { label: "Gemini CLI", short: "Gemini", color: "var(--gemini)" },
   opencode: { label: "OpenCode", short: "OpenCode", color: "var(--opencode)" },
-  shell: { label: "Terminal", short: "Terminal", color: "var(--fg-muted)" },
+  shell: {
+    get label() {
+      return tr("provider.terminal");
+    },
+    get short() {
+      return tr("provider.terminal");
+    },
+    color: "var(--fg-muted)",
+  },
 };
 
 /** Every coding agent DevCorePilot supports, in display order (terminals are not agents). */
 export const AGENTS: AgentId[] = ["claude-code", "codex", "gemini", "opencode"];
 
+/** Status colors; `label` is translated in the current interface language when read. */
+function status(key: SessionStatus, color: string, pulse?: boolean) {
+  return {
+    get label() {
+      return tr(`status.${key}`);
+    },
+    color,
+    pulse,
+  };
+}
+
 export const statusMeta: Record<SessionStatus, { label: string; color: string; pulse?: boolean }> = {
-  starting: { label: "Starting", color: "var(--info)", pulse: true },
-  working: { label: "Working", color: "var(--accent)", pulse: true },
-  waiting_for_input: { label: "Needs input", color: "var(--warning)", pulse: true },
-  ready: { label: "Ready", color: "var(--success)" },
-  stopped: { label: "Stopped", color: "var(--fg-subtle)" },
-  failed: { label: "Failed", color: "var(--danger)" },
-  unknown: { label: "Running", color: "var(--fg-muted)" },
+  starting: status("starting", "var(--info)", true),
+  working: status("working", "var(--accent)", true),
+  waiting_for_input: status("waiting_for_input", "var(--warning)", true),
+  ready: status("ready", "var(--success)"),
+  stopped: status("stopped", "var(--fg-subtle)"),
+  failed: status("failed", "var(--danger)"),
+  unknown: status("unknown", "var(--fg-muted)"),
 };
 
 /** What can be done with a session that is not live in this instance. */

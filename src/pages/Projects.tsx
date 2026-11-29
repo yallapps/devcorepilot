@@ -2,34 +2,36 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FolderGit2, FolderPlus, Plus } from "lucide-react";
 import { Button, Card, EmptyState, PageHeader } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
+import { tr, useT } from "../i18n";
 import { relativeTime } from "../lib/utils";
 import { useApp } from "../stores/app";
 
 export async function pickAndAddProject(): Promise<string | null> {
   const { upsertProject, toast } = useApp.getState();
-  const dir = await openDialog({ directory: true, multiple: false, title: "Add a project folder" });
+  const dir = await openDialog({ directory: true, multiple: false, title: tr("pages.projects.pickTitle") });
   if (typeof dir !== "string") return null;
   try {
     const p = await api.projectAdd(dir);
     upsertProject(p);
-    toast({ kind: "success", title: `Project “${p.name}” added` });
+    toast({ kind: "success", title: tr("pages.projects.added", { name: p.name }) });
     return p.id;
   } catch (e) {
-    toast({ kind: "error", title: "Cannot add project", body: errorMessage(e) });
+    toast({ kind: "error", title: tr("pages.projects.addFailed"), body: errorMessage(e) });
     return null;
   }
 }
 
 export function ProjectsPage() {
+  const t = useT();
   const { projects, sessions, navigate, openNewSession } = useApp();
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        title="Projects"
-        subtitle="Local folders and Git repositories your agents work in."
+        title={t("pages.projects.title")}
+        subtitle={t("pages.projects.subtitle")}
         actions={
           <Button variant="primary" onClick={() => void pickAndAddProject()}>
-            <FolderPlus /> Add project
+            <FolderPlus /> {t("pages.projects.add")}
           </Button>
         }
       />
@@ -38,9 +40,9 @@ export function ProjectsPage() {
           <Card>
             <EmptyState
               icon={<FolderGit2 />}
-              title="No projects yet"
-              body="Add a local folder. DevCorePilot only reads it to show Git status; files are never uploaded."
-              action={<Button variant="primary" onClick={() => void pickAndAddProject()}><FolderPlus /> Add project</Button>}
+              title={t("pages.projects.empty")}
+              body={t("pages.projects.emptyBody")}
+              action={<Button variant="primary" onClick={() => void pickAndAddProject()}><FolderPlus /> {t("pages.projects.add")}</Button>}
             />
           </Card>
         ) : (
@@ -57,17 +59,17 @@ export function ProjectsPage() {
                     </div>
                     <div className="mt-1 truncate text-[11px] text-fg-subtle" title={p.path}>{p.path}</div>
                     <div className="mt-3 flex gap-4 text-[11px] text-fg-muted">
-                      <span>{ps.length} session{ps.length === 1 ? "" : "s"}</span>
-                      {running > 0 && <span className="text-success">{running} running</span>}
+                      <span>{t("common.sessions", { n: ps.length })}</span>
+                      {running > 0 && <span className="text-success">{t("pages.projects.running", { n: running })}</span>}
                       <span className="ml-auto text-fg-subtle">{relativeTime(p.lastOpenedAt ?? p.createdAt)}</span>
                     </div>
                   </button>
                   <div className="mt-3 flex gap-2 border-t border-border pt-3">
                     <Button size="sm" onClick={() => openNewSession({ projectId: p.id })}>
-                      <Plus /> Session
+                      <Plus /> {t("pages.projects.sessionBtn")}
                     </Button>
                     <Button size="sm" variant="ghost" onClick={() => navigate({ name: "project", id: p.id })}>
-                      Open
+                      {t("common.open")}
                     </Button>
                   </div>
                 </Card>

@@ -2,20 +2,20 @@ import { Brain, Copy, History, Pencil, Pin, PinOff, Plus, Search, Trash2 } from 
 import { useCallback, useEffect, useState } from "react";
 import { MemoryConsentDialog } from "../components/memory/MemoryConsent";
 import { Button, Card, ConfirmDialog, Dialog, EmptyState, IconButton, Input, PageHeader, Select, Spinner, Textarea } from "../components/ui";
+import { tr, useT, type MessageKey, dateLocale } from "../i18n";
 import { api, errorMessage, onMemoryBackfill, onMemoryUpdated } from "../lib/api";
 import { copyText } from "../lib/clipboard";
 import type { AiMemory, AiMemoryItem, AiMemoryKind, AiMemoryStatus, BackfillProgress } from "../lib/types";
 import { cn } from "../lib/utils";
 import { useApp } from "../stores/app";
 
-const KIND_LABEL: Record<AiMemoryKind, string> = {
-  decision: "Decision",
-  correction: "Correction",
-  task: "Task",
-  discovery: "Discovery",
-  preference: "Preference",
-};
-const KINDS = Object.keys(KIND_LABEL) as AiMemoryKind[];
+const KIND_KEY = {
+  decision: "pages.memory.kind.decision",
+  correction: "pages.memory.kind.correction",
+  task: "pages.memory.kind.task",
+  discovery: "pages.memory.kind.discovery",
+  preference: "pages.memory.kind.preference",
+} as const satisfies Record<AiMemoryKind, MessageKey>;
 
 /** Items as editable text: one per line, "kind: text" ("[x] task: …" when done). */
 export function itemsToText(items: AiMemoryItem[]): string {
@@ -38,6 +38,7 @@ export function textToItems(text: string): AiMemoryItem[] {
 }
 
 function EditDialog({ memory, onClose }: { memory: AiMemory | "new"; onClose: () => void }) {
+  const t = useT();
   const { projects, toast } = useApp();
   const isNew = memory === "new";
   const [title, setTitle] = useState(isNew ? "" : memory.title);
@@ -55,7 +56,7 @@ function EditDialog({ memory, onClose }: { memory: AiMemory | "new"; onClose: ()
       }
       onClose();
     } catch (e) {
-      toast({ kind: "error", title: "Not saved", body: errorMessage(e) });
+      toast({ kind: "error", title: t("pages.memory.notSaved"), body: errorMessage(e) });
     } finally {
       setBusy(false);
     }
@@ -64,74 +65,75 @@ function EditDialog({ memory, onClose }: { memory: AiMemory | "new"; onClose: ()
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={isNew ? "New note to remember" : "Edit memory"}
+      title={isNew ? t("pages.memory.newNote") : t("pages.memory.editMemory")}
       width="max-w-2xl"
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" loading={busy} disabled={!title.trim() || !summary.trim() || (isNew && !projectId)} onClick={save}>Save</Button>
+          <Button variant="ghost" onClick={onClose}>{t("pages.memory.cancel")}</Button>
+          <Button variant="primary" loading={busy} disabled={!title.trim() || !summary.trim() || (isNew && !projectId)} onClick={save}>{t("pages.memory.save")}</Button>
         </>
       }
     >
       <div className="space-y-3">
         {isNew && (
           <label className="block text-xs text-fg-muted">
-            Project
+            {t("pages.memory.project")}
             <Select className="mt-1 w-full" value={projectId} onChange={(e) => setProjectId(e.target.value)}>
               {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </Select>
           </label>
         )}
         <label className="block text-xs text-fg-muted">
-          Title
+          {t("pages.memory.fieldTitle")}
           <Input className="mt-1" value={title} maxLength={120} onChange={(e) => setTitle(e.target.value)} />
         </label>
         <label className="block text-xs text-fg-muted">
-          {isNew ? "What should agents remember?" : "Summary"}
+          {isNew ? t("pages.memory.whatRemember") : t("pages.memory.summary")}
           <Textarea className="mt-1" rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} />
         </label>
         {!isNew && (
           <label className="block text-xs text-fg-muted">
-            Items — one per line, <code>kind: text</code> ({KINDS.join(", ")}); prefix <code>[x]</code> for done tasks
+            {t("pages.memory.itemsA")}<code>kind: text</code>{t("pages.memory.itemsB")}<code>[x]</code>{t("pages.memory.itemsC")}
             <Textarea className="mt-1 font-mono text-xs" rows={8} value={items} onChange={(e) => setItems(e.target.value)} />
           </label>
         )}
-        {isNew && <p className="text-[11px] text-fg-subtle">Notes are pinned: they are offered first to new sessions of this project. Nothing is sent anywhere.</p>}
+        {isNew && <p className="text-[11px] text-fg-subtle">{t("pages.memory.pinnedNote")}</p>}
       </div>
     </Dialog>
   );
 }
 
 function MemoryCard({ m, onEdit, onDelete }: { m: AiMemory; onEdit: () => void; onDelete: () => void }) {
+  const t = useT();
   const toast = useApp((s) => s.toast);
   return (
     <Card className="p-4">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            {m.pinned && <Pin className="size-3.5 shrink-0 text-accent" aria-label="Pinned" />}
+            {m.pinned && <Pin className="size-3.5 shrink-0 text-accent" aria-label={t("pages.memory.pinned")} />}
             <h3 className="truncate text-[13px] font-semibold">{m.title}</h3>
           </div>
           <div className="mt-0.5 text-[11px] text-fg-subtle">
-            {m.projectName ?? m.cwd} · {new Date(m.updatedAt).toLocaleString()} ·{" "}
-            {m.source === "ai" ? `AI summary${m.model ? ` (${m.model})` : ""}${m.sessionName ? ` of “${m.sessionName}”` : ""}` : "Your note"}
+            {m.projectName ?? m.cwd} · {new Date(m.updatedAt).toLocaleString(dateLocale())} ·{" "}
+            {m.source === "ai" ? t("pages.memory.aiSummary", { model: m.model ?? "", session: m.sessionName ?? "" }) : t("pages.memory.yourNote")}
           </div>
         </div>
         <div className="flex shrink-0 items-center">
-          <IconButton label={m.pinned ? "Unpin" : "Pin (offered first to new sessions)"} onClick={() => void api.aiMemoryUpdate(m.id, { pinned: !m.pinned })}>
+          <IconButton label={m.pinned ? t("pages.memory.unpin") : t("pages.memory.pin")} onClick={() => void api.aiMemoryUpdate(m.id, { pinned: !m.pinned })}>
             {m.pinned ? <PinOff /> : <Pin />}
           </IconButton>
           <IconButton
-            label="Copy as Markdown"
+            label={t("pages.memory.copyMd")}
             onClick={async () => {
               await copyText(await api.aiMemoryMarkdown(m.id));
-              toast({ kind: "success", title: "Copied as Markdown" });
+              toast({ kind: "success", title: t("pages.memory.copiedMd") });
             }}
           >
             <Copy />
           </IconButton>
-          <IconButton label="Edit" onClick={onEdit}><Pencil /></IconButton>
-          <IconButton label="Delete" onClick={onDelete}><Trash2 /></IconButton>
+          <IconButton label={t("pages.memory.edit")} onClick={onEdit}><Pencil /></IconButton>
+          <IconButton label={t("pages.memory.delete")} onClick={onDelete}><Trash2 /></IconButton>
         </div>
       </div>
       <p className="selectable mt-2 whitespace-pre-wrap text-xs text-fg-muted">{m.summary}</p>
@@ -139,7 +141,7 @@ function MemoryCard({ m, onEdit, onDelete }: { m: AiMemory; onEdit: () => void; 
         <ul className="mt-2 space-y-1">
           {m.items.map((it, i) => (
             <li key={i} className={cn("selectable flex gap-2 text-xs", it.kind === "task" && it.done && "text-fg-subtle line-through")}>
-              <span className="w-[72px] shrink-0 text-[10px] uppercase tracking-wider text-fg-subtle">{KIND_LABEL[it.kind] ?? it.kind}</span>
+              <span className="w-[72px] shrink-0 text-[10px] uppercase tracking-wider text-fg-subtle">{KIND_KEY[it.kind] ? t(KIND_KEY[it.kind]) : it.kind}</span>
               <span>{it.text}</span>
             </li>
           ))}
@@ -150,6 +152,7 @@ function MemoryCard({ m, onEdit, onDelete }: { m: AiMemory; onEdit: () => void; 
 }
 
 export function MemoryPage() {
+  const t = useT();
   const { projects, toast } = useApp();
   const [status, setStatus] = useState<AiMemoryStatus | null>(null);
   const [items, setItems] = useState<AiMemory[] | null>(null);
@@ -165,7 +168,7 @@ export function MemoryPage() {
     void api
       .aiMemoriesList({ query: query.trim() || undefined, projectId: projectId || undefined })
       .then(setItems)
-      .catch((e) => toast({ kind: "error", title: "Cannot load memory", body: errorMessage(e) }));
+      .catch((e) => toast({ kind: "error", title: tr("pages.memory.loadFailed"), body: errorMessage(e) }));
   }, [query, projectId, toast]);
 
   useEffect(() => {
@@ -184,8 +187,8 @@ export function MemoryPage() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        title="Memory"
-        subtitle="What your agents should remember between sessions. Stored on this computer only."
+        title={t("pages.memory.title")}
+        subtitle={t("pages.memory.subtitle")}
         actions={
           <div className="flex gap-2">
             {status?.enabled && status.pendingBackfill > 0 && (
@@ -197,15 +200,15 @@ export function MemoryPage() {
                     const n = await api.aiMemoryBackfill(projectId || undefined, 20);
                     setProgress({ done: 0, total: n, failed: 0, finished: n === 0, stoppedReason: null });
                   } catch (e) {
-                    toast({ kind: "error", title: "Catch-up not started", body: errorMessage(e) });
+                    toast({ kind: "error", title: t("pages.memory.backfillFailed"), body: errorMessage(e) });
                   }
                 }}
               >
-                <History /> Summarize past sessions ({Math.min(20, status.pendingBackfill)})
+                <History /> {t("pages.memory.summarizePast", { n: Math.min(20, status.pendingBackfill) })}
               </Button>
             )}
             <Button variant="primary" disabled={projects.length === 0} onClick={() => setEditing("new")}>
-              <Plus /> New note
+              <Plus /> {t("pages.memory.newNoteBtn")}
             </Button>
           </div>
         }
@@ -215,26 +218,24 @@ export function MemoryPage() {
           <Card className="flex items-start gap-3 p-4">
             <Brain className="mt-0.5 size-5 shrink-0 text-accent" />
             <div className="flex-1 text-xs text-fg-muted">
-              <div className="text-[13px] font-medium text-fg">AI memory is off</div>
-              Notes you write here are always available. Turn on AI memory to have each finished session summarized by your own agent CLI
-              (the conversation is sent to the provider with your account — you decide).
+              <div className="text-[13px] font-medium text-fg">{t("pages.memory.aiOff")}</div>
+              {t("pages.memory.aiOffBody")}
             </div>
-            <Button size="sm" variant="primary" onClick={() => setConsent(true)}>Turn on…</Button>
+            <Button size="sm" variant="primary" onClick={() => setConsent(true)}>{t("pages.memory.turnOn")}</Button>
           </Card>
         )}
         {progress && (
           <div className="rounded-md border border-border bg-panel px-3 py-2 text-xs text-fg-muted" role="status">
-            Catch-up: {progress.done}/{progress.total} summarized{progress.failed ? `, ${progress.failed} failed` : ""}
-            {progress.finished ? ` — finished${progress.stoppedReason ? ` (${progress.stoppedReason})` : ""}.` : "…"}
+            {t("pages.memory.progress", { done: progress.done, total: progress.total, failed: progress.failed, finished: progress.finished ? 1 : 0, reason: progress.stoppedReason ?? "" })}
           </div>
         )}
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-fg-subtle" />
-            <Input className="pl-8" placeholder="Search decisions, tasks, discoveries… (accents ignored)" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search memory" />
+            <Input className="pl-8" placeholder={t("pages.memory.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("pages.memory.searchLabel")} />
           </div>
-          <Select className="w-52" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>
+          <Select className="w-52" value={projectId} onChange={(e) => setProjectId(e.target.value)} aria-label={t("pages.memory.project")}>
+            <option value="">{t("pages.memory.allProjects")}</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </Select>
         </div>
@@ -244,8 +245,8 @@ export function MemoryPage() {
           <Card>
             <EmptyState
               icon={<Brain />}
-              title={query ? "Nothing matches" : "No memory yet"}
-              body={query ? "Try other words." : status?.enabled ? "Summaries appear here when sessions end." : "Write a note, or turn on AI memory."}
+              title={query ? t("pages.memory.nothingMatches") : t("pages.memory.noMemory")}
+              body={query ? t("pages.memory.tryOther") : status?.enabled ? t("pages.memory.appearWhenEnd") : t("pages.memory.writeOrEnable")}
             />
           </Card>
         ) : (
@@ -260,10 +261,10 @@ export function MemoryPage() {
       <ConfirmDialog
         open={deleting != null}
         onOpenChange={(o) => !o && setDeleting(null)}
-        title="Delete this memory?"
+        title={t("pages.memory.deleteTitle")}
         danger
-        confirmLabel="Delete"
-        body="It will no longer be offered to new sessions or found by agents. This cannot be undone."
+        confirmLabel={t("pages.memory.delete")}
+        body={t("pages.memory.deleteBody")}
         onConfirm={async () => {
           if (deleting) await api.aiMemoryDelete(deleting.id);
           setDeleting(null);

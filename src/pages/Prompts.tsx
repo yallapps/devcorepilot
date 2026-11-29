@@ -2,6 +2,7 @@ import { copyText } from "../lib/clipboard";
 import { BookText, Copy, ListPlus, Plus, Search, Star, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, Card, ConfirmDialog, Dialog, EmptyState, IconButton, Input, Label, PageHeader, Select, Textarea } from "../components/ui";
+import { tr, useT } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { PromptTemplate } from "../lib/types";
 import { cn, fillTemplate, templateVariables } from "../lib/utils";
@@ -10,6 +11,7 @@ import { useApp } from "../stores/app";
 type Draft = Partial<PromptTemplate> & { tagsText?: string };
 
 function UseDialog({ prompt, onClose }: { prompt: PromptTemplate; onClose: () => void }) {
+  const t = useT();
   const { sessions, toast, projects } = useApp();
   const vars = templateVariables(prompt.body);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -23,13 +25,13 @@ function UseDialog({ prompt, onClose }: { prompt: PromptTemplate; onClose: () =>
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={`Use “${prompt.title}”`}
-      description="Fill the variables, then copy the prompt or add it to a session's queue."
+      title={t("pages.prompts.useTitle", { title: prompt.title })}
+      description={t("pages.prompts.useDesc")}
       width="max-w-2xl"
       footer={
         <>
-          <Button variant="ghost" onClick={async () => { await copyText(text); toast({ kind: "success", title: "Prompt copied" }); onClose(); }}>
-            <Copy /> Copy
+          <Button variant="ghost" onClick={async () => { await copyText(text); toast({ kind: "success", title: t("pages.prompts.copied") }); onClose(); }}>
+            <Copy /> {t("pages.prompts.copy")}
           </Button>
           <Button
             variant="primary"
@@ -37,34 +39,34 @@ function UseDialog({ prompt, onClose }: { prompt: PromptTemplate; onClose: () =>
             onClick={async () => {
               try {
                 await api.queueAdd(target, text);
-                toast({ kind: "success", title: "Added to the session queue", body: "Open the queue in the workspace panel to send it." });
+                toast({ kind: "success", title: t("pages.prompts.queued"), body: t("pages.prompts.queuedBody") });
                 onClose();
               } catch (e) {
-                toast({ kind: "error", title: "Not queued", body: errorMessage(e) });
+                toast({ kind: "error", title: t("pages.prompts.notQueued"), body: errorMessage(e) });
               }
             }}
           >
-            <ListPlus /> Add to queue
+            <ListPlus /> {t("pages.prompts.addToQueue")}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         <div>
-          <Label>Target session</Label>
+          <Label>{t("pages.prompts.targetSession")}</Label>
           <Select value={target} onChange={(e) => setTarget(e.target.value)}>
-            {live.length === 0 && <option value="">No running session</option>}
+            {live.length === 0 && <option value="">{t("pages.prompts.noRunning")}</option>}
             {live.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </Select>
         </div>
         {vars.map((v) => (
           <div key={v}>
-            <Label hint={v in auto ? "auto-filled" : undefined}>{`{{${v}}}`}</Label>
+            <Label hint={v in auto ? t("pages.prompts.autoFilled") : undefined}>{`{{${v}}}`}</Label>
             <Input value={values[v] ?? ""} placeholder={auto[v] || ""} onChange={(e) => setValues({ ...values, [v]: e.target.value })} />
           </div>
         ))}
         <div>
-          <Label>Preview</Label>
+          <Label>{t("pages.prompts.preview")}</Label>
           <pre className="selectable max-h-60 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-bg-subtle p-3 text-xs">{text}</pre>
         </div>
       </div>
@@ -73,6 +75,7 @@ function UseDialog({ prompt, onClose }: { prompt: PromptTemplate; onClose: () =>
 }
 
 export function PromptsPage() {
+  const t = useT();
   const { toast, projects } = useApp();
   const [items, setItems] = useState<PromptTemplate[]>([]);
   const [query, setQuery] = useState("");
@@ -81,7 +84,7 @@ export function PromptsPage() {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [use, setUse] = useState<PromptTemplate | null>(null);
   const [del, setDel] = useState<PromptTemplate | null>(null);
-  const load = useCallback(() => api.promptsList().then(setItems, (e) => toast({ kind: "error", title: "Cannot load prompts", body: errorMessage(e) })), [toast]);
+  const load = useCallback(() => api.promptsList().then(setItems, (e) => toast({ kind: "error", title: tr("pages.prompts.loadFailed"), body: errorMessage(e) })), [toast]);
   useEffect(() => void load(), [load]);
 
   const categories = useMemo(() => [...new Set(items.map((i) => i.category))].sort(), [items]);
@@ -108,34 +111,34 @@ export function PromptsPage() {
       setEdit(null);
       void load();
     } catch (e) {
-      toast({ kind: "error", title: "Prompt not saved", body: errorMessage(e) });
+      toast({ kind: "error", title: t("pages.prompts.notSaved"), body: errorMessage(e) });
     }
   };
 
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        title="Prompt Library"
-        subtitle="Reusable prompts with {{variables}}, categories and tags. Stored locally."
-        actions={<Button variant="primary" onClick={() => setEdit({ category: "General", tagsText: "" })}><Plus /> New prompt</Button>}
+        title={t("pages.prompts.title")}
+        subtitle={t("pages.prompts.subtitle")}
+        actions={<Button variant="primary" onClick={() => setEdit({ category: "General", tagsText: "" })}><Plus /> {t("pages.prompts.new")}</Button>}
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-8 py-3">
         <div className="relative w-72">
           <Search className="absolute left-2.5 top-2 size-4 text-fg-subtle" />
-          <Input className="pl-8" placeholder="Search prompts and tags…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input className="pl-8" placeholder={t("pages.prompts.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
-        <Select className="w-44" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category">
-          <option value="">All categories</option>
+        <Select className="w-44" value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t("pages.prompts.category")}>
+          <option value="">{t("pages.prompts.allCategories")}</option>
           {categories.map((c) => <option key={c}>{c}</option>)}
         </Select>
         <Button size="sm" variant={favOnly ? "secondary" : "ghost"} onClick={() => setFavOnly((v) => !v)}>
-          <Star className={cn(favOnly && "fill-warning text-warning")} /> Favorites
+          <Star className={cn(favOnly && "fill-warning text-warning")} /> {t("pages.prompts.favorites")}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
         {list.length === 0 ? (
           <Card>
-            <EmptyState icon={<BookText />} title={items.length ? "No prompts match" : "Your prompt library is empty"} body="Save prompts you use often, e.g. “Review {{file}} for security issues”." action={!items.length && <Button variant="primary" onClick={() => setEdit({ category: "General", tagsText: "" })}><Plus /> New prompt</Button>} />
+            <EmptyState icon={<BookText />} title={items.length ? t("pages.prompts.noMatch") : t("pages.prompts.emptyLibrary")} body={t("pages.prompts.emptyBody")} action={!items.length && <Button variant="primary" onClick={() => setEdit({ category: "General", tagsText: "" })}><Plus /> {t("pages.prompts.new")}</Button>} />
           </Card>
         ) : (
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -143,11 +146,11 @@ export function PromptsPage() {
               <Card key={p.id} className="flex flex-col p-3.5">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{p.category}{p.projectId && ` · ${projects.find((x) => x.id === p.projectId)?.name ?? "project"}`}</div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{p.category}{p.projectId && ` · ${projects.find((x) => x.id === p.projectId)?.name ?? t("pages.prompts.projectFallback")}`}</div>
                     <div className="truncate text-[13px] font-medium">{p.title}</div>
                   </div>
                   <IconButton
-                    label={p.favorite ? "Remove from favorites" : "Add to favorites"}
+                    label={p.favorite ? t("pages.prompts.unfavorite") : t("pages.prompts.favorite")}
                     onClick={async () => {
                       await api.promptSave({ ...p, favorite: !p.favorite });
                       void load();
@@ -163,9 +166,9 @@ export function PromptsPage() {
                   </div>
                 )}
                 <div className="mt-3 flex gap-1 border-t border-border pt-2.5">
-                  <Button size="sm" onClick={() => setUse(p)}>Use</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setEdit({ ...p, tagsText: p.tags.join(", ") })}>Edit</Button>
-                  <IconButton label="Delete" className="ml-auto" onClick={() => setDel(p)}><Trash2 /></IconButton>
+                  <Button size="sm" onClick={() => setUse(p)}>{t("pages.prompts.use")}</Button>
+                  <Button size="sm" variant="ghost" onClick={() => setEdit({ ...p, tagsText: p.tags.join(", ") })}>{t("pages.prompts.edit")}</Button>
+                  <IconButton label={t("pages.prompts.delete")} className="ml-auto" onClick={() => setDel(p)}><Trash2 /></IconButton>
                 </div>
               </Card>
             ))}
@@ -176,32 +179,32 @@ export function PromptsPage() {
         <Dialog
           open
           onOpenChange={(o) => !o && setEdit(null)}
-          title={edit.id ? "Edit prompt" : "New prompt"}
+          title={edit.id ? t("pages.prompts.editTitle") : t("pages.prompts.new")}
           width="max-w-2xl"
-          footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button variant="primary" disabled={!edit.title?.trim() || !edit.body?.trim()} onClick={save}>Save</Button></>}
+          footer={<><Button variant="ghost" onClick={() => setEdit(null)}>{t("pages.prompts.cancel")}</Button><Button variant="primary" disabled={!edit.title?.trim() || !edit.body?.trim()} onClick={save}>{t("pages.prompts.save")}</Button></>}
         >
           <div className="space-y-3">
-            <div><Label>Title</Label><Input value={edit.title ?? ""} maxLength={200} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></div>
+            <div><Label>{t("pages.prompts.fieldTitle")}</Label><Input value={edit.title ?? ""} maxLength={200} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /></div>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Category</Label><Input value={edit.category ?? ""} list="prompt-categories" onChange={(e) => setEdit({ ...edit, category: e.target.value })} /><datalist id="prompt-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist></div>
+              <div><Label>{t("pages.prompts.fieldCategory")}</Label><Input value={edit.category ?? ""} list="prompt-categories" onChange={(e) => setEdit({ ...edit, category: e.target.value })} /><datalist id="prompt-categories">{categories.map((c) => <option key={c} value={c} />)}</datalist></div>
               <div>
-                <Label>Project template</Label>
+                <Label>{t("pages.prompts.projectTemplate")}</Label>
                 <Select value={edit.projectId ?? ""} onChange={(e) => setEdit({ ...edit, projectId: e.target.value || null })}>
-                  <option value="">All projects</option>
+                  <option value="">{t("pages.prompts.allProjects")}</option>
                   {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </Select>
               </div>
             </div>
-            <div><Label hint="comma-separated">Tags</Label><Input value={edit.tagsText ?? ""} onChange={(e) => setEdit({ ...edit, tagsText: e.target.value })} /></div>
+            <div><Label hint={t("pages.prompts.tagsHint")}>{t("pages.prompts.tags")}</Label><Input value={edit.tagsText ?? ""} onChange={(e) => setEdit({ ...edit, tagsText: e.target.value })} /></div>
             <div>
-              <Label hint="{{project}} and {{cwd}} are filled automatically">Prompt</Label>
+              <Label hint={t("pages.prompts.promptHint")}>{t("pages.prompts.fieldPrompt")}</Label>
               <Textarea rows={10} className="font-mono text-xs" value={edit.body ?? ""} onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
             </div>
           </div>
         </Dialog>
       )}
       {use && <UseDialog prompt={use} onClose={() => setUse(null)} />}
-      <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title="Delete prompt?" danger confirmLabel="Delete" body={`“${del?.title}” will be permanently removed.`} onConfirm={async () => { await api.promptDelete(del!.id); void load(); }} />
+      <ConfirmDialog open={!!del} onOpenChange={(o) => !o && setDel(null)} title={t("pages.prompts.deleteTitle")} danger confirmLabel={t("pages.prompts.delete")} body={t("pages.prompts.deleteBody", { title: del?.title ?? "" })} onConfirm={async () => { await api.promptDelete(del!.id); void load(); }} />
     </div>
   );
 }

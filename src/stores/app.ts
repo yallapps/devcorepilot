@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { api, errorMessage } from "../lib/api";
+import { tr } from "../i18n";
 import type {
   AppInfo,
   QuotaView,
@@ -183,7 +184,7 @@ export const useApp = create<AppStore>((set, get) => ({
     try {
       await api.settingSet(key, value);
     } catch (e) {
-      get().toast({ kind: "error", title: "Could not save setting", body: errorMessage(e) });
+      get().toast({ kind: "error", title: tr("layout.app.saveSettingFailed"), body: errorMessage(e) });
     }
   },
 
@@ -199,7 +200,7 @@ export const useApp = create<AppStore>((set, get) => ({
       for (const d of list) detections[d.provider] = d;
       set({ detections });
     } catch (e) {
-      get().toast({ kind: "error", title: "Agent detection failed", body: errorMessage(e) });
+      get().toast({ kind: "error", title: tr("layout.app.detectFailed"), body: errorMessage(e) });
     } finally {
       set({ detecting: false });
     }

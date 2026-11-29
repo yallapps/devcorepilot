@@ -12,6 +12,7 @@ pub mod error;
 pub mod features;
 pub mod git;
 pub mod hooks;
+pub mod i18n;
 pub mod mcp;
 pub mod memory;
 pub mod notifier;
@@ -78,7 +79,6 @@ pub fn run() {
                 None => app.path().app_data_dir()?,
             };
             std::fs::create_dir_all(&data_dir)?;
-            let db = Arc::new(db::Database::open(&data_dir.join("devcorepilot.db"))?);
             // Terminal output, generated agent settings and the database are private to the
             // user (B.7). Windows: the per-user AppData ACL already does this.
             #[cfg(unix)]
@@ -90,6 +90,8 @@ pub fn run() {
                     log::warn!("could not restrict the data folder permissions: {e}");
                 }
             }
+            let db = Arc::new(db::Database::open(&data_dir.join("devcorepilot.db"))?);
+            let tray_lang = i18n::lang(&db);
             let setting = |key: &str, default: bool| {
                 db.with(|c| db::repo::setting_get(c, key))
                     .ok()
@@ -198,8 +200,13 @@ pub fn run() {
             }
 
             // Tray: the app keeps running (and sessions keep working) while the window is hidden.
-            let show = MenuItem::with_id(app, "show", "Show DevCorePilot", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit…", true, None::<&str>)?;
+            let l = tray_lang;
+            let show = MenuItem::with_id(app, "show", i18n::tray_show(l), true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", i18n::tray_quit(l), true, None::<&str>)?;
+            app.manage(TrayItems {
+                show: show.clone(),
+                quit: quit.clone(),
+            });
             let menu =
                 Menu::with_items(app, &[&show, &PredefinedMenuItem::separator(app)?, &quit])?;
             TrayIconBuilder::with_id("main")
@@ -368,4 +375,17 @@ pub fn run() {
                 }
             }
         });
+}
+
+/// Tray menu entries, kept to follow the interface language (B.9).
+pub struct TrayItems {
+    pub show: tauri::menu::MenuItem<tauri::Wry>,
+    pub quit: tauri::menu::MenuItem<tauri::Wry>,
+}
+
+pub fn retitle_tray(app: &tauri::AppHandle, l: i18n::Lang) {
+    if let Some(items) = app.try_state::<TrayItems>() {
+        let _ = items.show.set_text(i18n::tray_show(l));
+        let _ = items.quit.set_text(i18n::tray_quit(l));
+    }
 }

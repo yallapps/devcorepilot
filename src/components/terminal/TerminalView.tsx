@@ -8,6 +8,7 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { copyText, pasteText, terminalClipboardAction } from "../../lib/clipboard";
+import { tr, useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, Input } from "../ui";
 
@@ -57,6 +58,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
   const [query, setQuery] = useState("");
   const settings = useApp((s) => s.settings);
   const theme = useApp((s) => s.theme);
+  const t = useT();
   const toast = useApp((s) => s.toast);
   const backendEpoch = useApp((s) => s.backendEpoch);
   const fontSize = Number(settings["terminal.fontSize"] ?? 13);
@@ -166,7 +168,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
         if (cancelled || hadLive.current || buf.byteLength === 0) return;
         term.reset();
         term.write(new Uint8Array(buf));
-        term.write("\r\n\x1b[0m\x1b[2m[DevCorePilot] Session ended: saved output (read-only).\x1b[0m\r\n");
+        term.write(`\r\n\x1b[0m\x1b[2m[DevCorePilot] ${tr("layout.term.savedOutput")}\x1b[0m\r\n`);
       })
       .catch(() => {});
     return () => {
@@ -188,9 +190,9 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
         if (disposed) void api.terminalDetach(sessionId, s);
         else sub = s;
       })
-      .catch((e) => term.writeln(`\r\n\x1b[31m[DevCorePilot] cannot attach: ${errorMessage(e)}\x1b[0m`));
+      .catch((e) => term.writeln(`\r\n\x1b[31m[DevCorePilot] ${tr("layout.term.cannotAttach", { error: errorMessage(e) })}\x1b[0m`));
     const onData = term.onData((d) => {
-      api.terminalWrite(sessionId, d).catch((e) => toast({ kind: "error", title: "Input not delivered", body: errorMessage(e) }));
+      api.terminalWrite(sessionId, d).catch((e) => toast({ kind: "error", title: tr("layout.term.inputFailed"), body: errorMessage(e) }));
     });
     const onResize = term.onResize(({ cols, rows }) => {
       void api.terminalResize(sessionId, cols, rows).catch(() => {});
@@ -244,7 +246,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
           <Input
             autoFocus
             value={query}
-            placeholder="Search output"
+            placeholder={t("layout.term.searchOutput")}
             className="h-7 w-52"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
@@ -256,16 +258,16 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
               }
             }}
           />
-          <Button size="icon-sm" variant="ghost" aria-label="Previous match" onClick={() => find("prev")}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("layout.term.prev")} onClick={() => find("prev")}>
             <ChevronUp />
           </Button>
-          <Button size="icon-sm" variant="ghost" aria-label="Next match" onClick={() => find("next")}>
+          <Button size="icon-sm" variant="ghost" aria-label={t("layout.term.next")} onClick={() => find("next")}>
             <ChevronDown />
           </Button>
           <Button
             size="icon-sm"
             variant="ghost"
-            aria-label="Close search"
+            aria-label={t("layout.term.closeSearch")}
             onClick={() => {
               setSearchOpen(false);
               searchRef.current?.clearDecorations();

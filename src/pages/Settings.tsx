@@ -10,6 +10,7 @@ import { MemoryConsentDialog } from "../components/memory/MemoryConsent";
 import { api, errorMessage, isTauri } from "../lib/api";
 import type { AiMemoryStatus } from "../lib/types";
 import { cn } from "../lib/utils";
+import { LANGUAGE_SETTING, type MessageKey, useT, dateLocale } from "../i18n";
 import { useApp } from "../stores/app";
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
@@ -36,18 +37,19 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-export const shortcuts: { keys: string; action: string }[] = [
-  { keys: "Ctrl/⌘ N", action: "New session" },
-  { keys: "Ctrl/⌘ B", action: "Toggle sidebar" },
-  { keys: "Ctrl/⌘ J", action: "Toggle details panel" },
-  { keys: "Ctrl/⌘ 1 · 2 · 4", action: "Workspace layout: single, two, four panels" },
-  { keys: "Ctrl/⌘ Shift F", action: "Search terminal output" },
-  { keys: "Ctrl/⌘ Shift C / V", action: "Copy / paste in terminal" },
-  { keys: "Ctrl/⌘ ,", action: "Settings" },
+export const shortcuts: { keys: string; action: MessageKey }[] = [
+  { keys: "Ctrl/⌘ N", action: "settings.shortcuts.newSession" },
+  { keys: "Ctrl/⌘ B", action: "settings.shortcuts.sidebar" },
+  { keys: "Ctrl/⌘ J", action: "settings.shortcuts.details" },
+  { keys: "Ctrl/⌘ 1 · 2 · 4", action: "settings.shortcuts.layout" },
+  { keys: "Ctrl/⌘ Shift F", action: "settings.shortcuts.search" },
+  { keys: "Ctrl/⌘ Shift C / V", action: "settings.shortcuts.copyPaste" },
+  { keys: "Ctrl/⌘ ,", action: "settings.shortcuts.settings" },
 ];
 
 /** AI memory: off by default; turning it on requires explicit consent. */
 function MemorySettings() {
+  const t = useT();
   const { settings, setSetting, toast } = useApp();
   const [status, setStatus] = useState<AiMemoryStatus | null>(null);
   const [consent, setConsent] = useState(false);
@@ -57,13 +59,13 @@ function MemorySettings() {
   const bool = (k: string) => (settings[k] === undefined ? true : Boolean(settings[k]));
   const on = Boolean(status?.enabled);
   return (
-    <Section id="memory" title="AI memory" description="Off by default. Summaries are written by your own agent CLI and stored on this computer.">
+    <Section id="memory" title={t("settings.memory.title")} description={t("settings.memory.description")}>
       <Field
-        label="AI memory"
+        label={t("settings.memory.title")}
         hint={
           on && status?.consentAt
-            ? `On since ${new Date(status.consentAt).toLocaleString()} (consent given). Turning it off withdraws consent.`
-            : "Summarize finished sessions with your agent CLI (the conversation is sent to the provider with your account)."
+            ? t("settings.memory.onSince", { date: new Date(status.consentAt).toLocaleString(dateLocale()) })
+            : t("settings.memory.hint")
         }
       >
         <Switch
@@ -73,26 +75,26 @@ function MemorySettings() {
             try {
               setStatus(await api.aiMemorySetEnabled(false, false));
             } catch (e) {
-              toast({ kind: "error", title: "Not changed", body: errorMessage(e) });
+              toast({ kind: "error", title: t("settings.memory.notChanged"), body: errorMessage(e) });
             }
           }}
         />
       </Field>
       {on && (
         <>
-          <Field label="Summarize automatically when a session ends" hint="Skipped when a usage window is above 80%, and for sessions without any exchange.">
+          <Field label={t("settings.memory.auto")} hint={t("settings.memory.autoHint")}>
             <Switch checked={bool("memory.ai.auto")} onCheckedChange={(v) => void setSetting("memory.ai.auto", v)} />
           </Field>
-          <Field label="Offer memory to new sessions" hint="Claude Code: added to the session's system prompt (up to 4,000 characters, shown before launch). Can be unticked per session.">
+          <Field label={t("settings.memory.inject")} hint={t("settings.memory.injectHint")}>
             <Switch checked={bool("memory.ai.inject")} onCheckedChange={(v) => void setSetting("memory.ai.inject", v)} />
           </Field>
-          <Field label="Let agents search memory (local MCP server)" hint="Read-only. Each search still asks for your permission in the agent.">
+          <Field label={t("settings.memory.mcp")} hint={t("settings.memory.mcpHint")}>
             <Switch checked={bool("memory.mcp")} onCheckedChange={(v) => void setSetting("memory.mcp", v)} />
           </Field>
-          <Field label="Claude model for summaries">
+          <Field label={t("settings.memory.claudeModel")}>
             <Input className="w-40" placeholder="haiku" value={String(settings["memory.ai.claudeModel"] ?? "")} onChange={(e) => void setSetting("memory.ai.claudeModel", e.target.value)} />
           </Field>
-          <Field label="Codex model for summaries" hint="Empty = your Codex configuration's model.">
+          <Field label={t("settings.memory.codexModel")} hint={t("settings.memory.codexModelHint")}>
             <Input className="w-40" placeholder="default" value={String(settings["memory.ai.codexModel"] ?? "")} onChange={(e) => void setSetting("memory.ai.codexModel", e.target.value)} />
           </Field>
         </>
@@ -104,17 +106,18 @@ function MemorySettings() {
 
 /** Where sessions actually live right now (measured, from the backend). */
 function PersistenceStatus() {
+  const t = useT();
   const info = useApp((s) => s.info);
   if (!info) return null;
   const detached = info.sessionBackend === "detached-host";
   return (
     <div className={cn("mb-1 rounded-md border px-3 py-2 text-xs", detached ? "border-border text-fg-muted" : "border-warning/40 text-fg-muted")}>
       {detached ? (
-        <><b className="text-fg">Session host active.</b> Running sessions survive closing and quitting DevCorePilot.</>
+        <><b className="text-fg">{t("settings.behavior.hostActive")}</b> {t("settings.behavior.hostActiveBody")}</>
       ) : (
         <>
-          <b className="text-fg">Sessions run inside DevCorePilot.</b> Quitting stops them (conversations stay resumable).
-          {info.backendNote && <div className="mt-1 text-fg-subtle">Session host unavailable: {info.backendNote}</div>}
+          <b className="text-fg">{t("settings.behavior.inApp")}</b> {t("settings.behavior.inAppBody")}
+          {info.backendNote && <div className="mt-1 text-fg-subtle">{t("settings.behavior.hostUnavailable", { note: info.backendNote })}</div>}
         </>
       )}
     </div>
@@ -122,6 +125,7 @@ function PersistenceStatus() {
 }
 
 function AutostartField() {
+  const t = useT();
   const toast = useApp((s) => s.toast);
   const [enabled, setEnabled] = useState<boolean | null>(null);
   useEffect(() => {
@@ -129,7 +133,7 @@ function AutostartField() {
     api.autostartGet().then(setEnabled).catch(() => setEnabled(false));
   }, []);
   return (
-    <Field label="Launch at login" hint="Starts DevCorePilot in the tray when you log in, so persistent sessions and restoration are ready.">
+    <Field label={t("settings.behavior.autostart")} hint={t("settings.behavior.autostartHint")}>
       <Switch
         checked={Boolean(enabled)}
         disabled={enabled === null}
@@ -137,7 +141,7 @@ function AutostartField() {
           try {
             setEnabled(await api.autostartSet(v));
           } catch (e) {
-            toast({ kind: "error", title: "Could not change launch at login", body: errorMessage(e) });
+            toast({ kind: "error", title: t("settings.behavior.autostartError"), body: errorMessage(e) });
           }
         }}
       />
@@ -146,20 +150,21 @@ function AutostartField() {
 }
 
 export function SettingsPage() {
+  const t = useT();
   const { theme, setTheme, settings, setSetting, info, toast } = useApp();
   const bool = (k: string, d = true) => (settings[k] === undefined ? d : Boolean(settings[k]));
   const toggle = (k: string, d = true) => <Switch checked={bool(k, d)} onCheckedChange={(v) => void setSetting(k, v)} />;
 
   return (
     <div className="h-full overflow-y-auto">
-      <PageHeader title="Settings" subtitle="Stored locally in DevCorePilot's SQLite database." />
+      <PageHeader title={t("settings.title")} subtitle={t("settings.subtitle")} />
       <div className="px-8 pb-16">
-        <Section id="appearance" title="Appearance" description="Dark is the default. Language: English (more languages planned).">
+        <Section id="appearance" title={t("settings.appearance.title")} description={t("settings.appearance.description")}>
           <div className="flex gap-2 py-2">
             {([
-              ["dark", <Moon key="d" />, "Dark"],
-              ["light", <Sun key="l" />, "Light"],
-              ["system", <Monitor key="s" />, "System"],
+              ["dark", <Moon key="d" />, t("settings.appearance.dark")],
+              ["light", <Sun key="l" />, t("settings.appearance.light")],
+              ["system", <Monitor key="s" />, t("settings.appearance.system")],
             ] as const).map(([id, icon, label]) => (
               <button key={id} onClick={() => setTheme(id)} className={cn("flex w-28 flex-col items-center gap-2 rounded-lg border p-3 text-xs [&_svg]:size-4", theme === id ? "border-accent bg-accent-soft text-fg" : "border-border text-fg-muted hover:border-border-strong")}>
                 {icon}
@@ -167,20 +172,27 @@ export function SettingsPage() {
               </button>
             ))}
           </div>
+          <Field label={t("settings.language")}>
+            <Select className="w-44" value={String(settings[LANGUAGE_SETTING] ?? "system")} onChange={(e) => void setSetting(LANGUAGE_SETTING, e.target.value)}>
+              <option value="system">{t("settings.language.system")}</option>
+              <option value="en">English</option>
+              <option value="fr">Français</option>
+            </Select>
+          </Field>
         </Section>
 
-        <Section id="terminal" title="Terminal" description="Applies to all integrated terminals.">
-          <Field label="Font size">
+        <Section id="terminal" title={t("settings.terminal.title")} description={t("settings.terminal.description")}>
+          <Field label={t("settings.terminal.fontSize")}>
             <Select className="w-24" value={String(settings["terminal.fontSize"] ?? 13)} onChange={(e) => void setSetting("terminal.fontSize", Number(e.target.value))}>
               {[11, 12, 13, 14, 15, 16, 18].map((n) => <option key={n} value={n}>{n}px</option>)}
             </Select>
           </Field>
-          <Field label="Scrollback lines" hint="Applies to newly opened terminals">
+          <Field label={t("settings.terminal.scrollback")} hint={t("settings.terminal.scrollbackHint")}>
             <Input type="number" className="w-28" min={1000} max={100000} step={1000} value={Number(settings["terminal.scrollback"] ?? 10000)} onChange={(e) => void setSetting("terminal.scrollback", Math.min(100000, Math.max(1000, Number(e.target.value) || 10000)))} />
           </Field>
         </Section>
 
-        <Section id="agents" title="Agents" description="Executable paths, launch arguments and detected capabilities.">
+        <Section id="agents" title={t("settings.agents.title")} description={t("settings.agents.description")}>
           <div className="space-y-6">
             <div><div className="mb-2 text-xs font-medium text-fg-muted">Claude Code</div><ProviderSetup id="claude-code" /></div>
             <div><div className="mb-2 text-xs font-medium text-fg-muted">Codex</div><ProviderSetup id="codex" /><div className="mt-3"><CodexHooksSetting /></div></div>
@@ -189,30 +201,30 @@ export function SettingsPage() {
           </div>
         </Section>
 
-        <Section id="notifications" title="Notifications" description="Native OS notifications, triggered only by documented provider events or process exit.">
-          <Field label="Enable notifications">{toggle("notifications.enabled")}</Field>
-          <Field label="Agent needs input" hint="Permission prompts and questions">{toggle("notifications.needsInput")}</Field>
-          <Field label="Task complete" hint="The agent finished a turn">{toggle("notifications.turnComplete")}</Field>
-          <Field label="Failures and crashes">{toggle("notifications.failures")}</Field>
-          <Field label="Session ended">{toggle("notifications.sessionFinished")}</Field>
-          <Field label="Only when DevCorePilot is not focused">{toggle("notifications.onlyWhenUnfocused")}</Field>
-          <Field label="Play a sound" hint="The system notification sound.">{toggle("notifications.sound", false)}</Field>
-          <Field label="Group notifications that arrive together" hint="Updates within 2 seconds are shown as one; clicking opens the session that needs input first.">
+        <Section id="notifications" title={t("settings.notifications.title")} description={t("settings.notifications.description")}>
+          <Field label={t("settings.notifications.enable")}>{toggle("notifications.enabled")}</Field>
+          <Field label={t("settings.notifications.needsInput")} hint={t("settings.notifications.needsInputHint")}>{toggle("notifications.needsInput")}</Field>
+          <Field label={t("settings.notifications.turnComplete")} hint={t("settings.notifications.turnCompleteHint")}>{toggle("notifications.turnComplete")}</Field>
+          <Field label={t("settings.notifications.failures")}>{toggle("notifications.failures")}</Field>
+          <Field label={t("settings.notifications.sessionFinished")}>{toggle("notifications.sessionFinished")}</Field>
+          <Field label={t("settings.notifications.onlyUnfocused")}>{toggle("notifications.onlyWhenUnfocused")}</Field>
+          <Field label={t("settings.notifications.sound")} hint={t("settings.notifications.soundHint")}>{toggle("notifications.sound", false)}</Field>
+          <Field label={t("settings.notifications.group")} hint={t("settings.notifications.groupHint")}>
             {toggle("notifications.group")}
           </Field>
-          <p className="px-1 pt-1 text-[11px] text-fg-subtle">Clicking a notification opens its session. Mute a single session from its panel header or menu.</p>
+          <p className="px-1 pt-1 text-[11px] text-fg-subtle">{t("settings.notifications.footer")}</p>
         </Section>
 
         <MemorySettings />
 
-        <Section id="usage" title="Usage & quotas" description="Measured from Claude Code's documented status line data. Nothing is sent anywhere.">
+        <Section id="usage" title={t("settings.usage.title")} description={t("settings.usage.description")}>
           <Field
-            label="Capture usage and quotas (Claude Code)"
-            hint="DevCorePilot's status line relay reads the data Claude Code gives status lines, then shows your own status line unchanged (or a compact one if you have none). Applies to sessions started or resumed afterwards."
+            label={t("settings.usage.capture")}
+            hint={t("settings.usage.captureHint")}
           >
             {toggle("usage.captureStatusline")}
           </Field>
-          <Field label="Pause queued prompts at" hint="When a 5-hour or 7-day window reaches this level, queued prompts are not sent until it resets. Nothing is approved or sent automatically.">
+          <Field label={t("settings.usage.pauseAt")} hint={t("settings.usage.pauseAtHint")}>
             <Select
               className="w-28"
               value={String(settings["usage.pauseAtPercent"] ?? 0)}
@@ -221,84 +233,84 @@ export function SettingsPage() {
                 void useApp.getState().refreshQuota();
               }}
             >
-              <option value="0">Off</option>
+              <option value="0">{t("common.off")}</option>
               {[80, 90, 95, 99].map((n) => <option key={n} value={n}>{n}%</option>)}
             </Select>
           </Field>
         </Section>
 
-        <Section id="behavior" title="Session behavior & startup">
+        <Section id="behavior" title={t("settings.behavior.title")}>
           <PersistenceStatus />
-          <Field label="Persistent sessions" hint="Sessions run in a background session host and survive closing or quitting DevCorePilot. Takes effect at next start.">
+          <Field label={t("settings.behavior.persistent")} hint={t("settings.behavior.persistentHint")}>
             {toggle("sessions.persistent")}
           </Field>
-          <Field label="Restore sessions after a restart" hint="Sessions that were running when the computer or DevCorePilot went down are resumed through the agent's own resume command. Off by default.">
+          <Field label={t("settings.behavior.restore")} hint={t("settings.behavior.restoreHint")}>
             {toggle("sessions.restoreAfterRestart", false)}
           </Field>
           <AutostartField />
-          <Field label="Closing the window hides DevCorePilot" hint="Sessions keep running in the background; quit from the tray icon. When off, closing asks to quit.">
+          <Field label={t("settings.behavior.closeToTray")} hint={t("settings.behavior.closeToTrayHint")}>
             {toggle("behavior.closeToTray")}
           </Field>
-          <Field label="Open on startup">
+          <Field label={t("settings.behavior.startupPage")}>
             <Select className="w-40" value={String(settings["startup.page"] ?? "dashboard")} onChange={(e) => void setSetting("startup.page", e.target.value)}>
-              <option value="dashboard">Dashboard</option>
-              <option value="workspace">Workspace</option>
-              <option value="sessions">All sessions</option>
+              <option value="dashboard">{t("settings.behavior.pageDashboard")}</option>
+              <option value="workspace">{t("settings.behavior.pageWorkspace")}</option>
+              <option value="sessions">{t("settings.behavior.pageSessions")}</option>
             </Select>
           </Field>
         </Section>
 
         <Section
           id="secrets"
-          title="Secrets"
-          description="Stored in the OS keychain (Credential Manager, Keychain, Secret Service) and injected as environment variables into new sessions of their project. Never shown again, never in the database or logs."
+          title={t("settings.secrets.title")}
+          description={t("settings.secrets.description")}
         >
           <SecretsSettings />
         </Section>
 
-        <Section id="data" title="Data & backup" description="Everything stays on this computer. No account, no telemetry.">
+        <Section id="data" title={t("settings.data.title")} description={t("settings.data.description")}>
           <Card className="space-y-1 p-3 text-xs">
-            <div className="flex justify-between gap-4"><span className="text-fg-subtle">Database</span><span className="selectable truncate">{info?.dbPath}</span></div>
-            <div className="flex justify-between gap-4"><span className="text-fg-subtle">Schema version</span><span>{info?.schemaVersion}</span></div>
-            <div className="flex justify-between gap-4"><span className="text-fg-subtle">Data folder</span><span className="selectable truncate">{info?.dataDir}</span></div>
+            <div className="flex justify-between gap-4"><span className="text-fg-subtle">{t("settings.data.database")}</span><span className="selectable truncate">{info?.dbPath}</span></div>
+            <div className="flex justify-between gap-4"><span className="text-fg-subtle">{t("settings.data.schemaVersion")}</span><span>{info?.schemaVersion}</span></div>
+            <div className="flex justify-between gap-4"><span className="text-fg-subtle">{t("settings.data.dataFolder")}</span><span className="selectable truncate">{info?.dataDir}</span></div>
           </Card>
           <div className="flex gap-2 pt-2">
             <Button
               size="sm"
               onClick={async () => {
-                const dir = await openDialog({ directory: true, title: "Choose a backup folder" });
+                const dir = await openDialog({ directory: true, title: t("settings.data.chooseFolder") });
                 if (typeof dir !== "string") return;
                 try {
                   const path = await api.dbBackup(dir);
-                  toast({ kind: "success", title: "Backup created", body: path });
+                  toast({ kind: "success", title: t("settings.data.backupCreated"), body: path });
                 } catch (e) {
-                  toast({ kind: "error", title: "Backup failed", body: errorMessage(e) });
+                  toast({ kind: "error", title: t("settings.data.backupFailed"), body: errorMessage(e) });
                 }
               }}
             >
-              <DatabaseBackup /> Back up database…
+              <DatabaseBackup /> {t("settings.data.backup")}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => info?.dbPath && void revealItemInDir(info.dbPath).catch(() => {})}>
-              <FolderOpen /> Reveal data folder
+              <FolderOpen /> {t("settings.data.reveal")}
             </Button>
           </div>
-          <p className="pt-2 text-[11px] text-fg-subtle">A backup is also written automatically before any database migration. To restore, quit DevCorePilot and replace the database file with a backup.</p>
+          <p className="pt-2 text-[11px] text-fg-subtle">{t("settings.data.note")}</p>
         </Section>
 
-        <Section id="shortcuts" title="Keyboard shortcuts">
+        <Section id="shortcuts" title={t("settings.shortcuts.title")}>
           <Card className="overflow-hidden">
             {shortcuts.map((s) => (
               <div key={s.action} className="flex items-center justify-between border-b border-border px-3 py-2 text-xs last:border-b-0">
-                <span className="text-fg-muted">{s.action}</span>
+                <span className="text-fg-muted">{t(s.action)}</span>
                 <Kbd>{s.keys}</Kbd>
               </div>
             ))}
           </Card>
         </Section>
 
-        <Section id="about" title="About">
+        <Section id="about" title={t("settings.about.title")}>
           <div className="text-xs text-fg-muted">
-            DevCorePilot {info?.version} — © 2026 YallApps · {info?.platform}/{info?.arch} · {info?.gitVersion ?? "git not found"}
+            DevCorePilot {info?.version} — © 2026 YallApps · {info?.platform}/{info?.arch} · {info?.gitVersion ?? t("settings.about.gitNotFound")}
           </div>
         </Section>
       </div>

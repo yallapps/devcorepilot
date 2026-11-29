@@ -4,6 +4,7 @@ import { ProviderMark } from "../components/badges";
 import { SessionRow } from "../components/sessions/SessionCard";
 import { Button, Card, EmptyState, PageHeader, SectionTitle } from "../components/ui";
 import { AGENTS, providerMeta, relativeTime, sessionLifecycle } from "../lib/utils";
+import { useT } from "../i18n";
 import { selectSessionsSorted, useApp } from "../stores/app";
 
 function Stat({ label, value, hint, color }: { label: string; value: number | string; hint?: string; color?: string }) {
@@ -19,6 +20,7 @@ function Stat({ label, value, hint, color }: { label: string; value: number | st
 }
 
 export function Dashboard() {
+  const t = useT();
   const { sessions, projects, detections, openNewSession, navigate } = useApp();
   const all = selectSessionsSorted(sessions).filter((s) => !s.archived);
   const live = all.filter((s) => s.live);
@@ -29,30 +31,30 @@ export function Dashboard() {
   return (
     <div className="h-full overflow-y-auto">
       <PageHeader
-        title="Dashboard"
-        subtitle="Every coding agent, one workspace."
+        title={t("pages.dashboard.title")}
+        subtitle={t("pages.dashboard.subtitle")}
         actions={
           <Button variant="primary" onClick={() => openNewSession()}>
-            <Plus /> New session
+            <Plus /> {t("pages.dashboard.newSession")}
           </Button>
         }
       />
       <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="space-y-7 px-8 py-6">
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat label="Running sessions" value={live.length} />
-          <Stat label="Need your input" value={needsInput.length} color={needsInput.length ? "var(--warning)" : undefined} />
-          <Stat label="Projects" value={projects.length} />
-          <Stat label="Sessions recorded" value={all.length} />
+          <Stat label={t("pages.dashboard.statRunning")} value={live.length} />
+          <Stat label={t("pages.dashboard.statNeedsInput")} value={needsInput.length} color={needsInput.length ? "var(--warning)" : undefined} />
+          <Stat label={t("pages.dashboard.statProjects")} value={projects.length} />
+          <Stat label={t("pages.dashboard.statRecorded")} value={all.length} />
         </div>
 
         {orphans.length > 0 && (
           <Card className="flex items-center gap-3 border-warning/40 px-4 py-3">
             <AlertTriangle className="size-4 text-warning" />
             <div className="flex-1 text-xs">
-              {orphans.length} session{orphans.length > 1 ? "s" : ""} from a previous run may still have a running process.
+              {t("pages.dashboard.orphans", { n: orphans.length })}
             </div>
             <Button size="sm" onClick={() => navigate({ name: "recovery" })}>
-              Review <ArrowRight />
+              {t("pages.dashboard.review")} <ArrowRight />
             </Button>
           </Card>
         )}
@@ -67,14 +69,14 @@ export function Dashboard() {
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] font-medium">{providerMeta[p].label}</div>
                   <div className="text-[11px] text-fg-subtle">
-                    {d == null ? "Detecting…" : d.installed ? `v${d.version} · ${count} running` : "Not installed"}
+                    {d == null ? t("common.detecting") : d.installed ? t("pages.dashboard.agentRunning", { version: d.version ?? "", n: count }) : t("common.notInstalled")}
                   </div>
                 </div>
                 {d?.installed === false ? (
-                  <Button size="sm" onClick={() => navigate({ name: "provider", id: p })}>Set up</Button>
+                  <Button size="sm" onClick={() => navigate({ name: "provider", id: p })}>{t("pages.dashboard.setUp")}</Button>
                 ) : (
                   <Button size="sm" disabled={!d?.installed} onClick={() => openNewSession({ provider: p })}>
-                    <Plus /> Session
+                    <Plus /> {t("pages.dashboard.sessionBtn")}
                   </Button>
                 )}
               </Card>
@@ -83,20 +85,20 @@ export function Dashboard() {
         </div>
 
         <section>
-          <SectionTitle>Active sessions</SectionTitle>
+          <SectionTitle>{t("pages.dashboard.activeSessions")}</SectionTitle>
           <Card className="overflow-hidden">
             {live.length === 0 ? (
               <EmptyState
-                title="No running sessions"
-                body="Launch Claude Code or Codex in one of your projects."
+                title={t("pages.dashboard.noRunning")}
+                body={t("pages.dashboard.noRunningBody")}
                 action={
                   projects.length === 0 ? (
                     <Button variant="primary" onClick={() => navigate({ name: "projects" })}>
-                      <FolderPlus /> Add a project
+                      <FolderPlus /> {t("pages.dashboard.addProject")}
                     </Button>
                   ) : (
                     <Button variant="primary" onClick={() => openNewSession()}>
-                      <Plus /> New session
+                      <Plus /> {t("pages.dashboard.newSession")}
                     </Button>
                   )
                 }
@@ -109,20 +111,20 @@ export function Dashboard() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
           <section>
-            <SectionTitle action={<button className="text-xs text-accent hover:underline" onClick={() => navigate({ name: "sessions" })}>View all</button>}>
-              Recent sessions
+            <SectionTitle action={<button className="text-xs text-accent hover:underline" onClick={() => navigate({ name: "sessions" })}>{t("pages.dashboard.viewAll")}</button>}>
+              {t("pages.dashboard.recentSessions")}
             </SectionTitle>
             <Card className="overflow-hidden">
-              {recent.length === 0 ? <EmptyState title="No history yet" /> : recent.map((s) => <SessionRow key={s.id} session={s} />)}
+              {recent.length === 0 ? <EmptyState title={t("pages.dashboard.noHistory")} /> : recent.map((s) => <SessionRow key={s.id} session={s} />)}
             </Card>
           </section>
           <section>
-            <SectionTitle action={<button className="text-xs text-accent hover:underline" onClick={() => navigate({ name: "projects" })}>All projects</button>}>
-              Projects
+            <SectionTitle action={<button className="text-xs text-accent hover:underline" onClick={() => navigate({ name: "projects" })}>{t("pages.dashboard.allProjects")}</button>}>
+              {t("pages.dashboard.projects")}
             </SectionTitle>
             <Card className="overflow-hidden">
               {projects.length === 0 ? (
-                <EmptyState title="No projects" />
+                <EmptyState title={t("pages.dashboard.noProjects")} />
               ) : (
                 projects.slice(0, 6).map((p) => (
                   <button key={p.id} onClick={() => navigate({ name: "project", id: p.id })} className="flex w-full items-center justify-between gap-3 border-b border-border px-4 py-2.5 text-left last:border-b-0 hover:bg-hover/50">

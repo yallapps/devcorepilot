@@ -2,6 +2,7 @@ import { ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { AiMemoryStatus } from "../../lib/types";
+import { useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, Dialog } from "../ui";
 
@@ -18,17 +19,18 @@ export function MemoryConsentDialog({
   onOpenChange: (o: boolean) => void;
   onEnabled: (s: AiMemoryStatus) => void;
 }) {
+  const t = useT();
   const toast = useApp((s) => s.toast);
   const [busy, setBusy] = useState(false);
   return (
     <Dialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Turn on AI memory?"
+      title={t("layout.consent.title")}
       width="max-w-xl"
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>Not now</Button>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>{t("layout.consent.notNow")}</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -38,28 +40,27 @@ export function MemoryConsentDialog({
                 onEnabled(await api.aiMemorySetEnabled(true, true));
                 onOpenChange(false);
               } catch (e) {
-                toast({ kind: "error", title: "AI memory not enabled", body: errorMessage(e) });
+                toast({ kind: "error", title: t("layout.consent.failed"), body: errorMessage(e) });
               } finally {
                 setBusy(false);
               }
             }}
           >
-            <ShieldCheck /> I agree, turn it on
+            <ShieldCheck /> {t("layout.consent.agree")}
           </Button>
         </>
       }
     >
       <div className="space-y-2 text-[13px] text-fg-muted">
         <p>
-          When a session ends, DevCorePilot asks <b className="text-fg">your own agent CLI</b> (Claude Code with a small model, or Codex) to
-          write a short structured summary: decisions, corrections, tasks, discoveries, preferences.
+          {t("layout.consent.p1Before")}<b className="text-fg">{t("layout.consent.p1Bold")}</b>{t("layout.consent.p1After")}
         </p>
         <ul className="list-disc space-y-1 pl-5">
-          <li><b className="text-fg">The conversation is sent to the provider</b> (Anthropic or OpenAI) through your account, like any message you type. It uses your plan's quota.</li>
-          <li>The summary runs on a throw-away copy of the conversation, without tools, and is not saved in your agent's history.</li>
-          <li>Summaries are stored <b className="text-fg">only on this computer</b>. You can read, edit, pin or delete each one.</li>
-          <li>New sessions in the same project are offered the most relevant notes (you can untick it per session). Agents can also search them through a local, read-only MCP server.</li>
-          <li>Automatic summaries pause when a usage window is above 80%. You can turn the feature off at any time; this withdraws your consent.</li>
+          <li><b className="text-fg">{t("layout.consent.l1Bold")}</b>{t("layout.consent.l1Rest")}</li>
+          <li>{t("layout.consent.l2")}</li>
+          <li>{t("layout.consent.l3Before")}<b className="text-fg">{t("layout.consent.l3Bold")}</b>{t("layout.consent.l3After")}</li>
+          <li>{t("layout.consent.l4")}</li>
+          <li>{t("layout.consent.l5")}</li>
         </ul>
       </div>
     </Dialog>

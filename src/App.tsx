@@ -20,16 +20,19 @@ import { SessionsPage } from "./pages/Sessions";
 import { SettingsPage } from "./pages/Settings";
 import { WelcomePage } from "./pages/Welcome";
 import { WorkspacePage } from "./pages/Workspace";
+import { useT } from "./i18n";
+import { LanguageSync } from "./i18n/LanguageSync";
 import { useApp } from "./stores/app";
 
 function Toaster() {
   const { toasts, dismissToast } = useApp();
+  const t = useT();
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 flex-col gap-2">
       <AnimatePresence>
-        {toasts.map((t) => (
+        {toasts.map((toast) => (
           <motion.div
-            key={t.id}
+            key={toast.id}
             initial={{ opacity: 0, y: 8, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, x: 20 }}
@@ -37,12 +40,12 @@ function Toaster() {
             className="pointer-events-auto flex items-start gap-2.5 rounded-lg border border-border-strong bg-panel p-3 shadow-2xl"
             role="status"
           >
-            {t.kind === "error" ? <AlertOctagon className="mt-0.5 size-4 shrink-0 text-danger" /> : t.kind === "success" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> : <Info className="mt-0.5 size-4 shrink-0 text-info" />}
+            {toast.kind === "error" ? <AlertOctagon className="mt-0.5 size-4 shrink-0 text-danger" /> : toast.kind === "success" ? <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" /> : <Info className="mt-0.5 size-4 shrink-0 text-info" />}
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] font-medium">{t.title}</div>
-              {t.body && <div className="selectable mt-0.5 break-words text-xs text-fg-muted">{t.body}</div>}
+              <div className="text-[13px] font-medium">{toast.title}</div>
+              {toast.body && <div className="selectable mt-0.5 break-words text-xs text-fg-muted">{toast.body}</div>}
             </div>
-            <button aria-label="Dismiss" onClick={() => dismissToast(t.id)} className="text-fg-subtle hover:text-fg">
+            <button aria-label={t("layout.dismiss")} onClick={() => dismissToast(toast.id)} className="text-fg-subtle hover:text-fg">
               <X className="size-3.5" />
             </button>
           </motion.div>
@@ -58,6 +61,7 @@ function Toaster() {
  * always stop on Quit and stay resumable through their provider.
  */
 function QuitDialog() {
+  const t = useT();
   const sessions = useApp((s) => s.sessions);
   const info = useApp((s) => s.info);
   const [open, setOpen] = useState(false);
@@ -65,7 +69,6 @@ function QuitDialog() {
   const running = Object.values(sessions).filter((s) => s.live);
   const persistent = info?.sessionBackend === "detached-host";
   const n = running.length;
-  const plural = n > 1 ? "s" : "";
   useEffect(() => {
     if (!isTauri) return;
     const un = onQuitRequested(() => setOpen(true));
@@ -79,35 +82,33 @@ function QuitDialog() {
     <Dialog
       open={open}
       onOpenChange={setOpen}
-      title="Quit DevCorePilot?"
+      title={t("layout.quit.title")}
       width="max-w-lg"
       footer={
         <>
-          <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-          <Button onClick={async () => { setOpen(false); await api.appHide(); }}>Hide to tray</Button>
+          <Button variant="ghost" onClick={() => setOpen(false)}>{t("common.cancel")}</Button>
+          <Button onClick={async () => { setOpen(false); await api.appHide(); }}>{t("layout.quit.hide")}</Button>
           {persistent && n > 0 && (
             <Button loading={busy === "keep"} disabled={busy !== null} onClick={() => void quit(false)}>
-              Quit, keep {n} running
+              {t("layout.quit.keep", { n })}
             </Button>
           )}
           <Button variant="danger" loading={busy === "stop"} disabled={busy !== null} onClick={() => void quit(true)}>
-            {n ? `Stop ${n} session${plural} & quit` : "Quit"}
+            {n ? t("layout.quit.stop", { n }) : t("layout.quit.quit")}
           </Button>
         </>
       }
     >
       <div className="text-[13px] text-fg-muted">
         {n === 0 ? (
-          "No session is running."
+          t("layout.quit.none")
         ) : persistent ? (
           <>
-            <b className="text-fg">{n} session{plural} {n > 1 ? "are" : "is"} running in the session host.</b> They can keep running after
-            you quit; DevCorePilot re-attaches them next time it starts. Stopping ends their processes; conversations stay resumable.
+            <b className="text-fg">{t("layout.quit.hostBold", { n })}</b> {t("layout.quit.hostRest")}
           </>
         ) : (
           <>
-            <b className="text-fg">{n} session{plural} {n > 1 ? "are" : "is"} running.</b> Quitting stops their processes. Their
-            metadata is saved and conversations can be resumed through the provider later. Hide keeps them running in the background.
+            <b className="text-fg">{t("layout.quit.runBold", { n })}</b> {t("layout.quit.runRest")}
           </>
         )}
       </div>
@@ -184,6 +185,7 @@ function Page() {
 
 export default function App() {
   const { booted, bootError, boot, upsertSession, route } = useApp();
+  const t = useT();
   useShortcuts();
 
   useEffect(() => {
@@ -213,7 +215,7 @@ export default function App() {
   if (!isTauri) {
     return (
       <div className="flex h-full items-center justify-center p-8 text-center text-sm text-fg-muted">
-        DevCorePilot must run inside its desktop shell (<code className="mx-1">npm run tauri dev</code>).
+        {t("layout.desktopOnlyBefore")}<code className="mx-1">npm run tauri dev</code>{t("layout.desktopOnlyAfter")}
       </div>
     );
   }
@@ -224,9 +226,9 @@ export default function App() {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
         <AlertOctagon className="size-6 text-danger" />
-        <div className="text-sm font-medium">DevCorePilot could not start</div>
+        <div className="text-sm font-medium">{t("layout.bootError")}</div>
         <div className="selectable max-w-lg text-xs text-fg-muted">{bootError}</div>
-        <Button onClick={() => void boot()}>Retry</Button>
+        <Button onClick={() => void boot()}>{t("layout.retry")}</Button>
       </div>
     );
   }
@@ -246,6 +248,8 @@ export default function App() {
       <QuitDialog />
       <Palette />
       <Toaster />
+      {/* Mounted once settings are loaded: document language + native texts (B.9). */}
+      <LanguageSync />
     </TooltipProvider>
   );
 }

@@ -3,12 +3,13 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { SearchHit } from "../lib/types";
 import { cn } from "../lib/utils";
+import { useLang, useT, type MessageKey } from "../i18n";
 import { selectSessionsSorted, useApp } from "../stores/app";
 import { ProviderMark } from "./badges";
 
 interface Item {
   id: string;
-  section: "Actions" | "Sessions" | "Found in conversations" | "Found in memory";
+  section: MessageKey;
   label: string;
   hint?: ReactNode;
   icon: ReactNode;
@@ -37,6 +38,8 @@ export function Snippet({ text }: { text: string }) {
  */
 export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; onClose: () => void; onBroadcast: () => void }) {
   const { sessions, navigate, openNewSession, openInWorkspace, selectSession } = useApp();
+  const t = useT();
+  const lang = useLang();
   const [q, setQ] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(0);
@@ -77,13 +80,13 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
       fn();
     };
     const actions: Item[] = ([
-      { id: "new", section: "Actions", label: "New session", icon: <Plus />, hint: "Ctrl N", run: go(() => openNewSession()) },
-      { id: "ws", section: "Actions", label: "Go to workspace", icon: <SquareTerminal />, run: go(() => navigate({ name: "workspace" })) },
-      { id: "all", section: "Actions", label: "All sessions", icon: <Layers />, run: go(() => navigate({ name: "sessions" })) },
-      { id: "bc", section: "Actions", label: "Queue a prompt in several sessions…", icon: <Send />, run: go(onBroadcast) },
-      { id: "mem", section: "Actions", label: "Memory", icon: <Brain />, run: go(() => navigate({ name: "memory" })) },
-      { id: "use", section: "Actions", label: "Usage analytics", icon: <BarChart3 />, run: go(() => navigate({ name: "analytics" })) },
-      { id: "set", section: "Actions", label: "Settings", icon: <Settings />, hint: "Ctrl ,", run: go(() => navigate({ name: "settings" })) },
+      { id: "new", section: "layout.palette.actions", label: t("layout.palette.newSession"), icon: <Plus />, hint: "Ctrl N", run: go(() => openNewSession()) },
+      { id: "ws", section: "layout.palette.actions", label: t("layout.palette.goWorkspace"), icon: <SquareTerminal />, run: go(() => navigate({ name: "workspace" })) },
+      { id: "all", section: "layout.palette.actions", label: t("layout.palette.allSessions"), icon: <Layers />, run: go(() => navigate({ name: "sessions" })) },
+      { id: "bc", section: "layout.palette.actions", label: t("layout.palette.broadcast"), icon: <Send />, run: go(onBroadcast) },
+      { id: "mem", section: "layout.palette.actions", label: t("layout.palette.memory"), icon: <Brain />, run: go(() => navigate({ name: "memory" })) },
+      { id: "use", section: "layout.palette.actions", label: t("layout.palette.usage"), icon: <BarChart3 />, run: go(() => navigate({ name: "analytics" })) },
+      { id: "set", section: "layout.palette.actions", label: t("layout.palette.settings"), icon: <Settings />, hint: "Ctrl ,", run: go(() => navigate({ name: "settings" })) },
     ] as Item[]).filter((a) => !term || a.label.toLowerCase().includes(term));
     if (actionsOnly) return actions;
     const byName: Item[] = selectSessionsSorted(sessions)
@@ -91,9 +94,9 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
       .slice(0, 8)
       .map((s) => ({
         id: `s:${s.id}`,
-        section: "Sessions",
+        section: "layout.palette.sessions",
         label: s.name,
-        hint: s.live ? "running" : s.status,
+        hint: s.live ? t("layout.running").toLowerCase() : t(`status.${s.status}` as MessageKey),
         icon: <ProviderMark provider={s.provider} size={14} />,
         run: go(() => openSession(s.id)),
       }));
@@ -102,14 +105,14 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
       .filter((h) => !(h.kind === "session" && named.has(h.id)))
       .map((h) => ({
         id: `${h.kind}:${h.id}`,
-        section: h.kind === "session" ? "Found in conversations" : "Found in memory",
+        section: h.kind === "session" ? "layout.palette.foundConv" : "layout.palette.foundMem",
         label: h.title,
         hint: <Snippet text={h.snippet} />,
         icon: h.kind === "session" && h.provider ? <ProviderMark provider={h.provider} size={14} /> : <Brain />,
         run: go(() => (h.kind === "session" ? openSession(h.id) : navigate({ name: "memory" }))),
       }));
     return [...actions, ...byName, ...found];
-  }, [sessions, hits, term, actionsOnly]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sessions, hits, term, actionsOnly, lang]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => setActive(0), [items.length]);
   if (!open) return null;
@@ -133,7 +136,7 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 pt-[12vh]" onMouseDown={onClose}>
       <div
         role="dialog"
-        aria-label="Command palette"
+        aria-label={t("layout.palette.dialog")}
         className="w-[640px] max-w-[92vw] overflow-hidden rounded-xl border border-border bg-panel shadow-2xl"
         onMouseDown={(e) => e.stopPropagation()}
       >
@@ -144,20 +147,20 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onKey}
-            placeholder="Search sessions, conversations and memory… ( > for actions)"
+            placeholder={t("layout.palette.placeholder")}
             className="h-11 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-subtle"
-            aria-label="Command or search"
+            aria-label={t("layout.palette.input")}
           />
           <span className="flex items-center gap-0.5 text-[10px] text-fg-subtle"><Command className="size-3" />K</span>
         </div>
         <div className="max-h-[56vh] overflow-y-auto py-1" role="listbox">
-          {items.length === 0 && <div className="px-4 py-6 text-center text-xs text-fg-subtle">No result.</div>}
+          {items.length === 0 && <div className="px-4 py-6 text-center text-xs text-fg-subtle">{t("layout.palette.noResult")}</div>}
           {items.map((it, i) => {
             const header = it.section !== lastSection ? it.section : null;
             lastSection = it.section;
             return (
               <div key={it.id}>
-                {header && <div className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{header}</div>}
+                {header && <div className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{t(header)}</div>}
                 <button
                   role="option"
                   aria-selected={i === active}

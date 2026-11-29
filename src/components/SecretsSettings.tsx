@@ -2,6 +2,7 @@ import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, isTauri } from "../lib/api";
 import type { SecretInfo } from "../lib/types";
+import { useT } from "../i18n";
 import { useApp } from "../stores/app";
 import { Button, ConfirmDialog, Dialog, IconButton, Input, Label, Select } from "./ui";
 
@@ -37,6 +38,7 @@ function SecretDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const t = useT();
   const { projects, toast } = useApp();
   const [projectId, setProjectId] = useState<string | null>(initial.projectId);
   const [name, setName] = useState(initial.name);
@@ -48,11 +50,11 @@ function SecretDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title={initial.replacing ? `Replace ${initial.name}` : "New secret"}
-      description="Stored in your operating system's keychain. DevCorePilot never shows it again and never writes it to its database or logs."
+      title={initial.replacing ? t("settings.secrets.replace", { name: initial.name }) : t("settings.secrets.new")}
+      description={t("settings.secrets.dialogDescription")}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button variant="ghost" onClick={onClose}>{t("common.cancel")}</Button>
           <Button
             variant="primary"
             loading={busy}
@@ -65,44 +67,44 @@ function SecretDialog({
                 onSaved();
                 onClose();
               } catch (e) {
-                toast({ kind: "error", title: "Secret not saved", body: errorMessage(e) });
+                toast({ kind: "error", title: t("settings.secrets.saveFailed"), body: errorMessage(e) });
               } finally {
                 setBusy(false);
               }
             }}
           >
-            Save in keychain
+            {t("settings.secrets.saveKeychain")}
           </Button>
         </>
       }
     >
       <div className="space-y-3">
         <div>
-          <Label>Available to</Label>
-          <Select value={projectId ?? ""} disabled={initial.replacing} aria-label="Scope" onChange={(e) => setProjectId(e.target.value || null)}>
-            <option value="">All projects</option>
+          <Label>{t("settings.secrets.availableTo")}</Label>
+          <Select value={projectId ?? ""} disabled={initial.replacing} aria-label={t("settings.secrets.scope")} onChange={(e) => setProjectId(e.target.value || null)}>
+            <option value="">{t("settings.secrets.allProjects")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </Select>
         </div>
         <div>
-          <Label hint="environment variable">Name</Label>
-          <Input value={name} disabled={initial.replacing} aria-label="Secret name" placeholder="e.g. GITHUB_TOKEN" onChange={(e) => setName(e.target.value)} />
-          {name && !validName && <p className="mt-1 text-[11px] text-danger">Letters, digits and _, not starting with a digit.</p>}
+          <Label hint={t("settings.secrets.nameHint")}>{t("settings.secrets.name")}</Label>
+          <Input value={name} disabled={initial.replacing} aria-label={t("settings.secrets.nameLabel")} placeholder={t("settings.secrets.namePlaceholder")} onChange={(e) => setName(e.target.value)} />
+          {name && !validName && <p className="mt-1 text-[11px] text-danger">{t("settings.secrets.nameInvalid")}</p>}
           {BILLING_NAMES.includes(name.trim().toUpperCase()) && (
             <p className="mt-1 text-[11px] text-warning">
-              With this variable the agent CLI may use API-key billing instead of your subscription login.
+              {t("settings.secrets.billing")}
             </p>
           )}
         </div>
         <div>
-          <Label>Value</Label>
-          <Input type="password" autoComplete="off" spellCheck={false} value={value} aria-label="Secret value" onChange={(e) => setValue(e.target.value)} />
+          <Label>{t("settings.secrets.value")}</Label>
+          <Input type="password" autoComplete="off" spellCheck={false} value={value} aria-label={t("settings.secrets.valueLabel")} onChange={(e) => setValue(e.target.value)} />
         </div>
         <div>
-          <Label hint="optional">Note</Label>
-          <Input value={note} aria-label="Note" onChange={(e) => setNote(e.target.value)} />
+          <Label hint={t("settings.secrets.noteHint")}>{t("settings.secrets.note")}</Label>
+          <Input value={note} aria-label={t("settings.secrets.note")} onChange={(e) => setNote(e.target.value)} />
         </div>
       </div>
     </Dialog>
@@ -114,18 +116,19 @@ function SecretDialog({
  * sessions of their project (or of every project). Only names are listed.
  */
 export function SecretsSettings() {
+  const t = useT();
   const { projects, toast } = useApp();
   const [secrets, reload] = useSecrets();
   const [editing, setEditing] = useState<null | { projectId: string | null; name: string; note: string | null; replacing: boolean }>(null);
   const [removing, setRemoving] = useState<SecretInfo | null>(null);
-  const projectName = (id: string | null) => (id ? projects.find((p) => p.id === id)?.name ?? "Unknown project" : "All projects");
+  const projectName = (id: string | null) => (id ? projects.find((p) => p.id === id)?.name ?? t("settings.secrets.unknownProject") : t("settings.secrets.allProjects"));
 
   return (
     <div className="space-y-2">
       {secrets.length === 0 ? (
-        <p className="px-1 text-xs text-fg-subtle">No secrets. Add API tokens or other values your agents need as environment variables.</p>
+        <p className="px-1 text-xs text-fg-subtle">{t("settings.secrets.empty")}</p>
       ) : (
-        <ul className="divide-y divide-border rounded-md border border-border" aria-label="Secrets">
+        <ul className="divide-y divide-border rounded-md border border-border" aria-label={t("settings.secrets.list")}>
           {secrets.map((s) => (
             <li key={s.id} className="flex items-center gap-3 px-3 py-2 text-xs">
               <KeyRound className="size-3.5 shrink-0 text-fg-subtle" />
@@ -133,13 +136,13 @@ export function SecretsSettings() {
                 <div className="font-mono text-[12px] text-fg">{s.name}</div>
                 <div className="truncate text-fg-subtle">
                   {projectName(s.projectId)}
-                  {s.note ? ` · ${s.note}` : ""} · value hidden
+                  {s.note ? ` · ${s.note}` : ""} · {t("settings.secrets.valueHidden")}
                 </div>
               </div>
-              <IconButton label={`Replace ${s.name}`} onClick={() => setEditing({ projectId: s.projectId, name: s.name, note: s.note, replacing: true })}>
+              <IconButton label={t("settings.secrets.replace", { name: s.name })} onClick={() => setEditing({ projectId: s.projectId, name: s.name, note: s.note, replacing: true })}>
                 <Pencil />
               </IconButton>
-              <IconButton label={`Delete ${s.name}`} onClick={() => setRemoving(s)}>
+              <IconButton label={t("common.delete") + " " + s.name} onClick={() => setRemoving(s)}>
                 <Trash2 />
               </IconButton>
             </li>
@@ -147,22 +150,22 @@ export function SecretsSettings() {
         </ul>
       )}
       <Button size="sm" variant="secondary" onClick={() => setEditing({ projectId: null, name: "", note: null, replacing: false })}>
-        <Plus /> Add secret
+        <Plus /> {t("settings.secrets.add")}
       </Button>
       {editing && <SecretDialog initial={editing} onClose={() => setEditing(null)} onSaved={reload} />}
       <ConfirmDialog
         open={removing !== null}
         onOpenChange={(o) => !o && setRemoving(null)}
-        title={`Delete ${removing?.name}?`}
+        title={t("settings.secrets.deleteTitle", { name: removing?.name ?? "" })}
         danger
-        confirmLabel="Delete"
-        body="The value is removed from the OS keychain. New sessions will no longer receive this variable; running sessions keep the environment they started with."
+        confirmLabel={t("common.delete")}
+        body={t("settings.secrets.deleteBody")}
         onConfirm={async () => {
           try {
             await api.secretDelete(removing!.id);
             reload();
           } catch (e) {
-            toast({ kind: "error", title: "Secret not deleted", body: errorMessage(e) });
+            toast({ kind: "error", title: t("settings.secrets.deleteFailed"), body: errorMessage(e) });
           }
         }}
       />

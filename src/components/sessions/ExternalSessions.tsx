@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Copy, Play, RefreshCw, Swords } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { tr, useT } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
 import type { ExternalSession, ProviderId } from "../../lib/types";
 import { relativeTime } from "../../lib/utils";
@@ -16,6 +17,7 @@ function label(s: ExternalSession) {
  * `claude agents --json`; history is read best effort from the providers' own files and flagged.
  */
 export function ExternalSessions({ provider }: { provider?: ProviderId }) {
+  const t = useT();
   const { upsertSession, openInWorkspace, toast } = useApp();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<ExternalSession[] | null>(null);
@@ -31,7 +33,7 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
       setItems(r.sessions);
       setWarnings(r.warnings);
     } catch (e) {
-      toast({ kind: "error", title: "Cannot list outside sessions", body: errorMessage(e) });
+      toast({ kind: "error", title: tr("sessions.ext.cannotList"), body: errorMessage(e) });
     } finally {
       setLoading(false);
     }
@@ -48,7 +50,7 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
         provider: s.provider,
         providerSessionId: s.providerSessionId,
         cwd: s.cwd,
-        name: label(s).slice(0, 120) + (fork ? " (copy)" : ""),
+        name: label(s).slice(0, 120) + (fork ? tr("sessions.ext.copySuffix") : ""),
         fork,
         takeOver: takeOverConfirmed,
       });
@@ -56,7 +58,7 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
       openInWorkspace(rec.id);
       setItems((v) => v?.filter((x) => fork || x.providerSessionId !== s.providerSessionId) ?? v);
     } catch (e) {
-      toast({ kind: "error", title: fork ? "Copy not opened" : "Not resumed", body: errorMessage(e) });
+      toast({ kind: "error", title: fork ? tr("sessions.ext.copyNotOpened") : tr("sessions.ext.notResumed"), body: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -68,12 +70,12 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
       <div className="mb-2 flex items-center gap-2">
         <button className="flex items-center gap-1.5 text-[13px] font-semibold" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
           {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
-          Outside DevCorePilot
+          {t("sessions.ext.title")}
         </button>
-        <span className="text-[11px] text-fg-subtle">conversations started in other terminals or apps</span>
+        <span className="text-[11px] text-fg-subtle">{t("sessions.ext.subtitle")}</span>
         {open && (
           <Button size="sm" variant="ghost" className="ml-auto" loading={loading} onClick={() => void load()}>
-            <RefreshCw /> Refresh
+            <RefreshCw /> {t("common.refresh")}
           </Button>
         )}
       </div>
@@ -85,7 +87,7 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
           {items == null ? (
             <div className="flex justify-center py-6"><Spinner /></div>
           ) : list.length === 0 ? (
-            <div className="px-4 py-4 text-xs text-fg-subtle">Nothing found outside DevCorePilot.</div>
+            <div className="px-4 py-4 text-xs text-fg-subtle">{t("sessions.ext.nothing")}</div>
           ) : (
             list.map((s) => (
               <div key={`${s.provider}:${s.providerSessionId}`} className="flex items-center gap-3 border-b border-border px-4 py-2.5 last:border-b-0">
@@ -95,37 +97,37 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
                     <span className="truncate text-[13px] font-medium">{label(s)}</span>
                     {s.active && (
                       <span className="shrink-0 rounded bg-success/15 px-1.5 py-px text-[10px] text-success">
-                        running elsewhere{s.status ? ` · ${s.status}` : ""}{s.kind === "background" ? " · background" : ""}
+                        {t("sessions.ext.runningElsewhere")}{s.status ? ` · ${s.status}` : ""}{s.kind === "background" ? ` · ${t("sessions.ext.background")}` : ""}
                       </span>
                     )}
                     {s.confidence === "best-effort" && (
-                      <Tooltip label={`Read from ${s.source}: the provider documents where these files are, not their format.`}>
-                        <span className="shrink-0 rounded border border-border px-1.5 py-px text-[10px] text-fg-subtle">best effort</span>
+                      <Tooltip label={t("sessions.ext.bestEffortTip", { source: s.source })}>
+                        <span className="shrink-0 rounded border border-border px-1.5 py-px text-[10px] text-fg-subtle">{t("sessions.ext.bestEffort")}</span>
                       </Tooltip>
                     )}
                   </div>
                   <div className="truncate text-[11px] text-fg-subtle">
-                    {s.cwd ?? "unknown folder"} · {s.updatedAt ? relativeTime(s.updatedAt) : "—"}
+                    {s.cwd ?? t("sessions.ext.unknownFolder")} · {s.updatedAt ? relativeTime(s.updatedAt) : "—"}
                     {s.title && s.firstPrompt ? ` · ${s.firstPrompt}` : ""}
                   </div>
                 </div>
                 <div className="flex shrink-0 gap-1">
                   {s.active && s.provider === "claude-code" ? (
-                    <Tooltip label="Stop it where it runs (after confirmation), then continue it here">
+                    <Tooltip label={t("sessions.ext.takeOverTip")}>
                       <Button size="sm" variant="secondary" disabled={!s.cwd || busy != null} onClick={() => setTakeOver(s)}>
-                        <Swords /> Take over
+                        <Swords /> {t("sessions.ext.takeOver")}
                       </Button>
                     </Tooltip>
                   ) : (
-                    <Tooltip label={s.provider === "codex" ? "Continue this conversation here (make sure it is not open elsewhere)" : "Continue this conversation here"}>
+                    <Tooltip label={s.provider === "codex" ? t("sessions.ext.resumeTipCodex") : t("sessions.ext.resumeTip")}>
                       <Button size="sm" variant="secondary" disabled={!s.cwd || busy != null} loading={busy === s.providerSessionId} onClick={() => void openIt(s, false)}>
-                        <Play /> Resume
+                        <Play /> {t("sessions.act.resume")}
                       </Button>
                     </Tooltip>
                   )}
-                  <Tooltip label="Open a copy of the conversation; the original is left untouched">
+                  <Tooltip label={t("sessions.ext.copyTip")}>
                     <Button size="sm" variant="ghost" disabled={!s.cwd || busy != null} loading={busy === s.providerSessionId + ":fork"} onClick={() => void openIt(s, true)}>
-                      <Copy /> Copy
+                      <Copy /> {t("sessions.ext.copy")}
                     </Button>
                   </Tooltip>
                 </div>
@@ -137,13 +139,13 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
       <ConfirmDialog
         open={takeOver != null}
         onOpenChange={(o) => !o && setTakeOver(null)}
-        title="Take over this conversation?"
+        title={t("sessions.ext.takeOverTitle")}
         danger
-        confirmLabel="Stop it there & resume here"
+        confirmLabel={t("sessions.ext.takeOverConfirm")}
         body={
           takeOver?.kind === "background"
-            ? "The background session will be stopped with “claude stop”, then the conversation continues in DevCorePilot."
-            : `The Claude Code process running it (PID ${takeOver?.pid ?? "?"}) will be terminated — unsaved input typed in that terminal is lost. The conversation then continues in DevCorePilot.`
+            ? t("sessions.ext.takeOverBg")
+            : t("sessions.ext.takeOverProc", { pid: takeOver?.pid ?? "?" })
         }
         onConfirm={async () => {
           const s = takeOver;

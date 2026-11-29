@@ -1,6 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useT, dateLocale } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
 import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
 import { secretsFor } from "../SecretsSettings";
@@ -20,6 +21,7 @@ export function defaultBranch(name: string, now = new Date()): string {
 }
 
 export function NewSessionDialog() {
+  const t = useT();
   const { newSessionOpen, newSessionDefaults: d, closeNewSession, projects, detections, sessions, upsertSession, upsertProject, openInWorkspace, toast, navigate } = useApp();
   const [provider, setProvider] = useState<ProviderId>("claude-code");
   const [projectId, setProjectId] = useState<string>("");
@@ -85,12 +87,12 @@ export function NewSessionDialog() {
   }, [newSessionOpen]);
   const applyTemplate = (id: string) => {
     setTemplateId(id);
-    const t = templates.find((x) => x.id === id);
-    if (!t) return;
-    setProvider(t.provider);
-    if (t.projectId && projects.some((p) => p.id === t.projectId)) setProjectId(t.projectId);
-    setName(t.sessionName ?? "");
-    setPrompt(t.initialPrompt ?? "");
+    const tpl = templates.find((x) => x.id === id);
+    if (!tpl) return;
+    setProvider(tpl.provider);
+    if (tpl.projectId && projects.some((p) => p.id === tpl.projectId)) setProjectId(tpl.projectId);
+    setName(tpl.sessionName ?? "");
+    setPrompt(tpl.initialPrompt ?? "");
   };
 
   // Vault secrets this session will receive (names only).
@@ -113,14 +115,14 @@ export function NewSessionDialog() {
   }, [newSessionOpen, cwd, projectId, provider]);
 
   const addFolder = async () => {
-    const dir = await openDialog({ directory: true, multiple: false, title: "Choose a project folder" });
+    const dir = await openDialog({ directory: true, multiple: false, title: t("sessions.new.chooseFolderTitle") });
     if (typeof dir !== "string") return;
     try {
       const p = await api.projectAdd(dir);
       upsertProject(p);
       setProjectId(p.id);
     } catch (e) {
-      toast({ kind: "error", title: "Cannot add project", body: errorMessage(e) });
+      toast({ kind: "error", title: t("sessions.new.projectNotAdded"), body: errorMessage(e) });
     }
   };
 
@@ -134,7 +136,7 @@ export function NewSessionDialog() {
         try {
           wt = await api.gitWorktreeAdd(project.id, branch, true);
         } catch (e) {
-          toast({ kind: "error", title: "Worktree not created", body: errorMessage(e) });
+          toast({ kind: "error", title: t("sessions.new.worktreeFailed"), body: errorMessage(e) });
           return;
         }
       }
@@ -153,7 +155,7 @@ export function NewSessionDialog() {
       closeNewSession();
       openInWorkspace(s.id);
     } catch (e) {
-      toast({ kind: "error", title: "Session could not start", body: errorMessage(e) });
+      toast({ kind: "error", title: t("sessions.new.startFailed"), body: errorMessage(e) });
     } finally {
       setBusy(false);
     }
@@ -163,16 +165,16 @@ export function NewSessionDialog() {
     <Dialog
       open={newSessionOpen}
       onOpenChange={(o) => !o && closeNewSession()}
-      title="New coding session"
-      description={provider === "shell" ? "Opens a shell in an integrated terminal." : "Launches the real agent CLI in an integrated terminal."}
+      title={t("sessions.new.title")}
+      description={provider === "shell" ? t("sessions.new.descShell") : t("sessions.new.descAgent")}
       width="max-w-xl"
       footer={
         <>
           <Button variant="ghost" onClick={closeNewSession}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button variant="primary" loading={busy} disabled={!project || det?.installed === false || (isShell && !shellId)} onClick={launch}>
-            <Rocket /> Launch {providerMeta[provider].short}
+            <Rocket /> {t("sessions.new.launch", { name: providerMeta[provider].short })}
           </Button>
         </>
       }
@@ -180,17 +182,17 @@ export function NewSessionDialog() {
       <div className="space-y-4">
         {templates.length > 0 && (
           <div>
-            <Label hint={templateId ? <button className="text-danger hover:underline" onClick={async () => { await api.templateDelete(templateId); setTemplates((t) => t.filter((x) => x.id !== templateId)); setTemplateId(""); }}>Delete template</button> : "optional"}>
-              Start from a template
+            <Label hint={templateId ? <button className="text-danger hover:underline" onClick={async () => { await api.templateDelete(templateId); setTemplates((list) => list.filter((x) => x.id !== templateId)); setTemplateId(""); }}>{t("sessions.new.deleteTemplate")}</button> : t("sessions.new.optional")}>
+              {t("sessions.new.fromTemplate")}
             </Label>
-            <Select value={templateId} onChange={(e) => applyTemplate(e.target.value)} aria-label="Template">
-              <option value="">No template</option>
+            <Select value={templateId} onChange={(e) => applyTemplate(e.target.value)} aria-label={t("sessions.new.template")}>
+              <option value="">{t("sessions.new.noTemplate")}</option>
               {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </Select>
           </div>
         )}
         <div>
-          <Label>Agent or terminal</Label>
+          <Label>{t("sessions.new.agentOrTerminal")}</Label>
           <div className="grid grid-cols-3 gap-2">
             {([...AGENTS, "shell"] as ProviderId[]).map((p) => {
               const dd = p === "shell" ? undefined : detections[p];
@@ -207,7 +209,7 @@ export function NewSessionDialog() {
                   <div className="min-w-0">
                     <div className="text-[13px] font-medium">{providerMeta[p].label}</div>
                     <div className={cn("truncate text-[11px]", dd?.installed === false ? "text-danger" : "text-fg-subtle")}>
-                      {p === "shell" ? "Plain shell" : dd == null ? "Detecting…" : dd.installed ? `v${dd.version}` : "Not installed"}
+                      {p === "shell" ? t("sessions.new.plainShell") : dd == null ? t("common.detecting") : dd.installed ? `v${dd.version}` : t("common.notInstalled")}
                     </div>
                   </div>
                 </button>
@@ -216,34 +218,34 @@ export function NewSessionDialog() {
           </div>
           {isShell && (
             <div className="mt-2">
-              <Select value={shellId} aria-label="Shell" onChange={(e) => setShellId(e.target.value)}>
+              <Select value={shellId} aria-label={t("sessions.new.shell")} onChange={(e) => setShellId(e.target.value)}>
                 {shells.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
-                    {s.default ? " (default)" : ""}
+                    {s.default ? ` (${t("common.default")})` : ""}
                   </option>
                 ))}
               </Select>
               <p className="mt-1 text-[11px] text-fg-subtle">
-                A terminal has no agent events: DevCorePilot only shows whether it is running and how it ended.
+                {t("sessions.new.shellNoEvents")}
               </p>
             </div>
           )}
           {det?.installed === false && (
             <div className="mt-2 text-xs text-fg-muted">
-              {providerMeta[provider].label} was not found.{" "}
+              {t("sessions.new.notFound", { name: providerMeta[provider].label })}{" "}
               <button className="text-accent hover:underline" onClick={() => { closeNewSession(); navigate({ name: "provider", id: provider }); }}>
-                Installation & configuration
+                {t("sessions.new.installConfig")}
               </button>
             </div>
           )}
         </div>
 
         <div>
-          <Label hint={<button className="text-accent hover:underline" onClick={addFolder}>Add folder…</button>}>Project</Label>
+          <Label hint={<button className="text-accent hover:underline" onClick={addFolder}>{t("sessions.new.addFolder")}</button>}>{t("sessions.new.project")}</Label>
           {projects.length === 0 ? (
             <Button variant="outline" className="w-full" onClick={addFolder}>
-              <FolderOpen /> Choose a project folder
+              <FolderOpen /> {t("sessions.new.chooseFolder")}
             </Button>
           ) : (
             <Select value={projectId} onChange={(e) => { setProjectId(e.target.value); setWorktree(""); }}>
@@ -258,23 +260,26 @@ export function NewSessionDialog() {
 
         {(worktrees.length > 0 || isRepo) && (
           <div>
-            <Label hint="isolate parallel work">Working tree</Label>
+            <Label hint={t("sessions.new.isolate")}>{t("sessions.new.workingTree")}</Label>
             <Select value={worktree} onChange={(e) => { setWorktree(e.target.value); if (e.target.value === NEW_WORKTREE && !newBranch) setNewBranch(defaultBranch(name)); }}>
-              <option value="">Main working tree</option>
-              {isRepo && <option value={NEW_WORKTREE}>New worktree on its own branch…</option>}
+              <option value="">{t("sessions.new.mainTree")}</option>
+              {isRepo && <option value={NEW_WORKTREE}>{t("sessions.new.newWorktreeOption")}</option>}
               {worktrees.map((w) => (
                 <option key={w.path} value={w.path}>
-                  {w.branch ?? "detached"} — {w.path}
+                  {w.branch ?? t("sessions.new.detached")} — {w.path}
                 </option>
               ))}
             </Select>
             {creatingWorktree && (
               <div className="mt-2">
-                <Input value={newBranch} aria-label="New branch" placeholder={defaultBranch(name)} onChange={(e) => setNewBranch(e.target.value)} />
+                <Input value={newBranch} aria-label={t("sessions.new.newBranch")} placeholder={defaultBranch(name)} onChange={(e) => setNewBranch(e.target.value)} />
                 <p className="mt-1 text-[11px] text-fg-subtle">
-                  A new branch from {baseBranch ?? "the current commit"}, in a folder next to the project ({basename(project?.path ?? "")}.worktrees). When the session
-                  ends you can review its changes, commit and merge them into {baseBranch ?? "the base branch"} — only when you confirm.
-                  {provider === "claude-code" && " Claude Code asks whether you trust this new folder: answer it in the terminal."}
+                  {t("sessions.new.worktreeHelp", {
+                    base: baseBranch ?? t("sessions.new.currentCommit"),
+                    folder: basename(project?.path ?? ""),
+                    target: baseBranch ?? t("sessions.new.baseBranch"),
+                  })}
+                  {provider === "claude-code" && ` ${t("sessions.new.claudeTrust")}`}
                 </p>
               </div>
             )}
@@ -283,7 +288,7 @@ export function NewSessionDialog() {
 
         {injected.length > 0 && (
           <div className="text-[11px] text-fg-subtle" data-testid="secrets-injected">
-            Secrets from the keychain set as environment variables: <span className="font-mono text-fg-muted">{injected.map((x) => x.name).join(", ")}</span>
+            {t("sessions.new.secretsInjected")} <span className="font-mono text-fg-muted">{injected.map((x) => x.name).join(", ")}</span>
           </div>
         )}
 
@@ -291,31 +296,30 @@ export function NewSessionDialog() {
           <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-fg">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
             <span>
-              {conflicts.length} running session{conflicts.length > 1 ? "s" : ""} already work{conflicts.length > 1 ? "" : "s"} in this
-              folder. Agents editing the same files can conflict — consider a separate Git worktree.
+              {t("sessions.new.conflict", { n: conflicts.length })}
             </span>
           </div>
         )}
 
         <div>
-          <Label hint="optional">Session name</Label>
-          <Input value={name} maxLength={200} placeholder="e.g. Refactor auth middleware" onChange={(e) => setName(e.target.value)} />
+          <Label hint={t("sessions.new.optional")}>{t("sessions.new.sessionName")}</Label>
+          <Input value={name} maxLength={200} placeholder={t("sessions.new.namePlaceholder")} onChange={(e) => setName(e.target.value)} />
         </div>
         {!isShell && (
           <div>
-            <Label hint="optional — sent as the agent's first prompt">Initial prompt</Label>
-            <Textarea rows={3} value={prompt} maxLength={20000} placeholder="What should the agent work on?" onChange={(e) => setPrompt(e.target.value)} />
+            <Label hint={t("sessions.new.initialPromptHint")}>{t("sessions.new.initialPrompt")}</Label>
+            <Textarea rows={3} value={prompt} maxLength={20000} placeholder={t("sessions.new.promptPlaceholder")} onChange={(e) => setPrompt(e.target.value)} />
           </div>
         )}
         {memory && provider === "claude-code" && (
           <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={includeMemory} onChange={(e) => setIncludeMemory(e.target.checked)} aria-label="Include memory" />
+              <input type="checkbox" checked={includeMemory} onChange={(e) => setIncludeMemory(e.target.checked)} aria-label={t("sessions.new.includeMemoryAria")} />
               <span>
-                Include memory from previous sessions ({memory.count} note{memory.count > 1 ? "s" : ""}, {memory.text.length.toLocaleString()} characters)
+                {t("sessions.new.includeMemory", { n: memory.count, chars: memory.text.length.toLocaleString(dateLocale()) })}
               </span>
               <button className="ml-auto text-accent hover:underline" onClick={() => setShowMemory((v) => !v)}>
-                {showMemory ? "Hide" : "Preview"}
+                {showMemory ? t("sessions.new.hide") : t("sessions.new.preview")}
               </button>
             </label>
             {showMemory && (

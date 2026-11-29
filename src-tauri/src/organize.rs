@@ -431,8 +431,8 @@ pub fn run_due(mgr: &SessionManager, db: &crate::db::Database, now: DateTime<Utc
             queued += 1;
             mgr.notify_user(
                 &p.session_id,
-                "Scheduled prompt ready",
-                &format!("Added to the queue: {}", repo::truncate(&p.body, 120)),
+                crate::i18n::scheduled_title(crate::i18n::lang(db)),
+                &crate::i18n::scheduled_body(crate::i18n::lang(db), &repo::truncate(&p.body, 120)),
             );
         } else {
             let _ = db.with(|c| schedule_record(c, &p, false, "missed: could not queue", now));

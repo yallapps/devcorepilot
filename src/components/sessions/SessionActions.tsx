@@ -19,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useT } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
 import type { EditorInfo, Session } from "../../lib/types";
 import { sessionLifecycle } from "../../lib/utils";
@@ -28,6 +29,7 @@ import { ExportDialog, OrganizeDialog, ScheduleDialog } from "./OrganizeDialogs"
 import { Button, ConfirmDialog, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
 
 export function useSessionCommands() {
+  const t = useT();
   const { upsertSession, dropSession, openInWorkspace, toast } = useApp();
   return {
     open: (s: Session) => openInWorkspace(s.id),
@@ -37,23 +39,23 @@ export function useSessionCommands() {
         upsertSession(r);
         openInWorkspace(r.id);
       } catch (e) {
-        toast({ kind: "error", title: "Cannot resume session", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotResume"), body: errorMessage(e) });
       }
     },
     stop: async (s: Session) => {
       try {
         await api.sessionStop(s.id);
       } catch (e) {
-        toast({ kind: "error", title: "Cannot stop session", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotStop"), body: errorMessage(e) });
       }
     },
     killOrphan: async (s: Session) => {
       try {
         await api.sessionKillOrphan(s.id);
         upsertSession(await api.sessionGet(s.id));
-        toast({ kind: "success", title: "Orphaned process terminated" });
+        toast({ kind: "success", title: t("sessions.act.orphanKilled") });
       } catch (e) {
-        toast({ kind: "error", title: "Cannot terminate process", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotKill"), body: errorMessage(e) });
       }
     },
     rename: async (s: Session, name: string) => {
@@ -61,7 +63,7 @@ export function useSessionCommands() {
         await api.sessionRename(s.id, name);
         upsertSession({ id: s.id, name: name.trim() });
       } catch (e) {
-        toast({ kind: "error", title: "Cannot rename session", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotRename"), body: errorMessage(e) });
       }
     },
     archive: async (s: Session, archived: boolean) => {
@@ -69,7 +71,7 @@ export function useSessionCommands() {
         await api.sessionArchive(s.id, archived);
         upsertSession({ id: s.id, archived });
       } catch (e) {
-        toast({ kind: "error", title: "Cannot update session", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotUpdate"), body: errorMessage(e) });
       }
     },
     remove: async (s: Session) => {
@@ -77,7 +79,7 @@ export function useSessionCommands() {
         await api.sessionDelete(s.id);
         dropSession(s.id);
       } catch (e) {
-        toast({ kind: "error", title: "Cannot delete session", body: errorMessage(e) });
+        toast({ kind: "error", title: t("sessions.act.cannotDelete"), body: errorMessage(e) });
       }
     },
   };
@@ -85,6 +87,7 @@ export function useSessionCommands() {
 
 /** Primary action for a session given its lifecycle. */
 export function SessionPrimaryAction({ session, size = "sm" }: { session: Session; size?: "sm" | "md" }) {
+  const t = useT();
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
   const [busy, setBusy] = useState(false);
@@ -99,19 +102,19 @@ export function SessionPrimaryAction({ session, size = "sm" }: { session: Sessio
   if (lc === "live")
     return (
       <Button size={size} onClick={() => cmd.open(session)}>
-        <SquareTerminal /> Open
+        <SquareTerminal /> {t("sessions.act.open")}
       </Button>
     );
   if (lc === "resumable")
     return (
       <Button size={size} loading={busy} onClick={run(() => cmd.resume(session))}>
-        <RotateCcw /> {session.provider === "shell" ? "New shell" : "Resume"}
+        <RotateCcw /> {session.provider === "shell" ? t("sessions.act.newShell") : t("sessions.act.resume")}
       </Button>
     );
   if (lc === "orphaned")
     return (
       <Button size={size} variant="outline" loading={busy} onClick={run(() => cmd.killOrphan(session))}>
-        <Skull /> Terminate
+        <Skull /> {t("sessions.act.terminate")}
       </Button>
     );
   return null;
@@ -126,10 +129,11 @@ export function useSessionMute(sessionId: string): [boolean, (v: boolean) => Pro
 
 /** Bell toggle for a session's notifications. */
 export function MuteButton({ sessionId }: { sessionId: string }) {
+  const t = useT();
   const [muted, setMuted] = useSessionMute(sessionId);
   return (
     <IconButton
-      label={muted ? "Unmute this session's notifications" : "Mute this session's notifications"}
+      label={muted ? t("sessions.act.unmuteTip") : t("sessions.act.muteTip")}
       onClick={() => void setMuted(!muted)}
       className={muted ? "text-warning" : undefined}
       aria-pressed={muted}
@@ -140,6 +144,7 @@ export function MuteButton({ sessionId }: { sessionId: string }) {
 }
 
 export function SessionMenu({ session }: { session: Session }) {
+  const t = useT();
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
   const [confirm, setConfirm] = useState<null | "stop" | "delete">(null);
@@ -155,24 +160,24 @@ export function SessionMenu({ session }: { session: Session }) {
     <>
       <Menu>
         <MenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label="Session actions">
+          <Button variant="ghost" size="icon-sm" aria-label={t("sessions.act.menu")}>
             <MoreHorizontal />
           </Button>
         </MenuTrigger>
         <MenuContent>
           {lc === "live" && (
             <MenuItem onSelect={() => cmd.open(session)}>
-              <SquareTerminal /> Open terminal
+              <SquareTerminal /> {t("sessions.act.openTerminal")}
             </MenuItem>
           )}
           {lc === "resumable" && (
             <MenuItem onSelect={() => void cmd.resume(session)}>
-              <Play /> {session.provider === "shell" ? "Open a new shell here" : "Resume"}
+              <Play /> {session.provider === "shell" ? t("sessions.act.newShellHere") : t("sessions.act.resume")}
             </MenuItem>
           )}
           {lc !== "live" && (
             <MenuItem onSelect={() => cmd.open(session)}>
-              <SquareTerminal /> View last output
+              <SquareTerminal /> {t("sessions.act.viewOutput")}
             </MenuItem>
           )}
           <MenuItem
@@ -181,33 +186,33 @@ export function SessionMenu({ session }: { session: Session }) {
               setRenaming(true);
             }}
           >
-            <Pencil /> Rename
+            <Pencil /> {t("sessions.act.rename")}
           </MenuItem>
           <MenuItem onSelect={() => setDialog("organize")}>
-            <Tags /> Group, color & pin…
+            <Tags /> {t("sessions.act.organize")}
           </MenuItem>
           {lc === "live" && (
             <MenuItem onSelect={() => setDialog("schedule")}>
-              <CalendarClock /> Schedule a prompt…
+              <CalendarClock /> {t("sessions.act.schedule")}
             </MenuItem>
           )}
           <MenuItem onSelect={() => setDialog("export")}>
-            <FileDown /> Export (Markdown / PDF)…
+            <FileDown /> {t("sessions.act.export")}
           </MenuItem>
           {editors.map((ed) => (
             <MenuItem
               key={ed.id}
               onSelect={() =>
-                void api.openInEditor(ed.id, session.worktreePath ?? session.cwd).catch((e) => toast({ kind: "error", title: `Cannot open ${ed.label}`, body: errorMessage(e) }))
+                void api.openInEditor(ed.id, session.worktreePath ?? session.cwd).catch((e) => toast({ kind: "error", title: t("sessions.act.cannotOpenEditor", { name: ed.label }), body: errorMessage(e) }))
               }
             >
-              <Code2 /> Open in {ed.label}
+              <Code2 /> {t("sessions.act.openInEditor", { name: ed.label })}
             </MenuItem>
           ))}
           <MenuItem
             onSelect={async () => {
               try {
-                const t = await api.templateSave({
+                const tpl = await api.templateSave({
                   name: session.name.slice(0, 100),
                   provider: session.provider,
                   projectId: session.projectId,
@@ -215,39 +220,39 @@ export function SessionMenu({ session }: { session: Session }) {
                   initialPrompt: null,
                   groupId: session.groupId,
                 });
-                toast({ kind: "success", title: "Template saved", body: `“${t.name}” is available in New session.` });
+                toast({ kind: "success", title: t("sessions.act.templateSaved"), body: t("sessions.act.templateSavedBody", { name: tpl.name }) });
               } catch (e) {
-                toast({ kind: "error", title: "Template not saved", body: errorMessage(e) });
+                toast({ kind: "error", title: t("sessions.act.templateNotSaved"), body: errorMessage(e) });
               }
             }}
           >
-            <LayoutTemplate /> Save as template
+            <LayoutTemplate /> {t("sessions.act.saveTemplate")}
           </MenuItem>
           <MenuItem onSelect={() => void setMuted(!muted)}>
-            {muted ? <Bell /> : <BellOff />} {muted ? "Unmute notifications" : "Mute notifications"}
+            {muted ? <Bell /> : <BellOff />} {muted ? t("sessions.act.unmute") : t("sessions.act.mute")}
           </MenuItem>
           {session.provider !== "shell" && (
             <MenuItem onSelect={() => setHandoff(true)}>
-              <ArrowRightLeft /> Hand off to another agent…
+              <ArrowRightLeft /> {t("sessions.act.handoff")}
             </MenuItem>
           )}
           {lc === "orphaned" && (
             <MenuItem onSelect={() => void cmd.killOrphan(session)}>
-              <Skull /> Terminate orphaned process
+              <Skull /> {t("sessions.act.killOrphan")}
             </MenuItem>
           )}
           <MenuSeparator />
           {lc === "live" ? (
             <MenuItem danger onSelect={() => setConfirm("stop")}>
-              <Square /> Stop session
+              <Square /> {t("sessions.act.stop")}
             </MenuItem>
           ) : (
             <>
               <MenuItem onSelect={() => void cmd.archive(session, !session.archived)}>
-                {session.archived ? <ArchiveRestore /> : <Archive />} {session.archived ? "Unarchive" : "Archive"}
+                {session.archived ? <ArchiveRestore /> : <Archive />} {session.archived ? t("sessions.act.unarchive") : t("sessions.act.archive")}
               </MenuItem>
               <MenuItem danger onSelect={() => setConfirm("delete")}>
-                <Trash2 /> Delete record…
+                <Trash2 /> {t("sessions.act.deleteRecord")}
               </MenuItem>
             </>
           )}
@@ -257,14 +262,13 @@ export function SessionMenu({ session }: { session: Session }) {
       <ConfirmDialog
         open={confirm === "stop"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title="Stop this session?"
+        title={t("sessions.act.stopTitle")}
         danger
-        confirmLabel="Stop session"
+        confirmLabel={t("sessions.act.stop")}
         body={
           <>
-            The agent process and its child processes will be terminated. Any work in progress in this turn is
-            interrupted. The conversation stays resumable through the provider's resume command
-            {session.providerSessionId ? "" : " once its session id is known"}.
+            {t("sessions.act.stopBody")}
+            {session.providerSessionId ? "" : t("sessions.act.stopBodyNoId")}.
           </>
         }
         onConfirm={() => cmd.stop(session)}
@@ -272,21 +276,21 @@ export function SessionMenu({ session }: { session: Session }) {
       <ConfirmDialog
         open={confirm === "delete"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title="Delete session record?"
+        title={t("sessions.act.deleteTitle")}
         danger
-        confirmLabel="Delete"
-        body="This removes the session and its event history from DevCorePilot only. The provider's own conversation transcript and your files are not touched."
+        confirmLabel={t("common.delete")}
+        body={t("sessions.act.deleteBody")}
         onConfirm={() => cmd.remove(session)}
       />
       <Dialog
         open={renaming}
         onOpenChange={setRenaming}
-        title="Rename session"
+        title={t("sessions.act.renameTitle")}
         width="max-w-sm"
         footer={
           <>
             <Button variant="ghost" onClick={() => setRenaming(false)}>
-              Cancel
+              {t("common.cancel")}
             </Button>
             <Button
               variant="primary"
@@ -296,7 +300,7 @@ export function SessionMenu({ session }: { session: Session }) {
                 setRenaming(false);
               }}
             >
-              Save
+              {t("common.save")}
             </Button>
           </>
         }

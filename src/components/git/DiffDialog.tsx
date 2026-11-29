@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
+import { useT } from "../../i18n";
 import { Dialog, Spinner } from "../ui";
 
 export function DiffView({ diff }: { diff: string }) {
-  if (!diff.trim()) return <div className="py-8 text-center text-xs text-fg-subtle">No differences.</div>;
+  const t = useT();
+  if (!diff.trim()) return <div className="py-8 text-center text-xs text-fg-subtle">{t("layout.diff.none")}</div>;
   return (
     <pre className="selectable overflow-x-auto rounded-md border border-border bg-bg-subtle p-3 font-mono text-[11.5px] leading-[1.55]">
       {diff.split("\n").map((l, i) => {
@@ -30,6 +32,7 @@ export function DiffView({ diff }: { diff: string }) {
 }
 
 export function DiffDialog({ projectId, worktree, file, onClose }: { projectId: string; worktree?: string; file?: string; onClose: () => void }) {
+  const t = useT();
   const [diff, setDiff] = useState<string | null>(null);
   const [staged, setStaged] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
@@ -43,7 +46,7 @@ export function DiffDialog({ projectId, worktree, file, onClose }: { projectId: 
     );
   }, [projectId, worktree, file]);
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title={file ?? "Working tree changes"} description="Read-only diff" width="max-w-4xl">
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={file ?? t("layout.diff.title")} description={t("layout.diff.readOnly")} width="max-w-4xl">
       {error && <div className="text-xs text-danger">{error}</div>}
       {diff === null && !error ? (
         <div className="flex justify-center py-10"><Spinner /></div>
@@ -51,12 +54,12 @@ export function DiffDialog({ projectId, worktree, file, onClose }: { projectId: 
         <div className="space-y-4">
           {staged.trim() && (
             <div>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Staged</div>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{t("layout.diff.staged")}</div>
               <DiffView diff={staged} />
             </div>
           )}
           <div>
-            {staged.trim() && <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Unstaged</div>}
+            {staged.trim() && <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{t("layout.diff.unstaged")}</div>}
             <DiffView diff={diff ?? ""} />
           </div>
         </div>

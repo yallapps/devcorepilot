@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp, Check, Keyboard, ListOrdered, Pencil, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useT } from "../../i18n";
 import { api, errorMessage, onSessionUpdated } from "../../lib/api";
 import type { QueueItem, Session } from "../../lib/types";
 import { useApp } from "../../stores/app";
@@ -12,6 +13,7 @@ import { Button, IconButton, Switch, Textarea, Tooltip } from "../ui";
  * focus, since Claude Code can show its own menus after a turn without any documented event.
  */
 export function QueuePanel({ session }: { session: Session }) {
+  const t = useT();
   const { toast, settings, setSetting } = useApp();
   // Turn-end delivery (TD-023): Claude Code only, through its documented Stop hook.
   const turnEndKey = `queue.auto.${session.id}`;
@@ -46,11 +48,11 @@ export function QueuePanel({ session }: { session: Session }) {
       await api.queueSendNext(session.id);
       await load();
     } catch (e) {
-      toast({ kind: "error", title: "Queued prompt not sent", body: errorMessage(e) });
+      toast({ kind: "error", title: t("sessions.queue.notSent"), body: errorMessage(e) });
     } finally {
       inflight.current = false;
     }
-  }, [session.id, load, toast]);
+  }, [session.id, load, toast, t]);
 
   const add = async () => {
     if (!draft.trim()) return;
@@ -59,7 +61,7 @@ export function QueuePanel({ session }: { session: Session }) {
       setDraft("");
       await load();
     } catch (e) {
-      toast({ kind: "error", title: "Cannot queue prompt", body: errorMessage(e) });
+      toast({ kind: "error", title: t("sessions.queue.cannotQueue"), body: errorMessage(e) });
     }
   };
 
@@ -76,35 +78,35 @@ export function QueuePanel({ session }: { session: Session }) {
     <div className="flex h-full flex-col border-t border-border bg-bg-subtle">
       <div className="flex h-9 items-center gap-2 border-b border-border px-3">
         <ListOrdered className="size-3.5 text-fg-subtle" />
-        <span className="text-xs font-medium">Prompt queue</span>
-        <span className="text-[11px] text-fg-subtle">{pending.length} pending</span>
+        <span className="text-xs font-medium">{t("sessions.queue.title")}</span>
+        <span className="text-[11px] text-fg-subtle">{t("sessions.queue.pending", { n: pending.length })}</span>
         <div className="ml-auto flex items-center gap-2">
           <Tooltip
             label={
               canTurnEnd
                 ? session.provider === "codex"
-                  ? "When Codex finishes a turn, DevCorePilot hands it the next queued prompt through Codex's documented Stop hook — nothing is typed. Works once you trusted DevCorePilot's hooks in Codex (/hooks)."
-                  : "When the agent finishes a turn, DevCorePilot hands it the next queued prompt through Claude Code's documented Stop hook — nothing is typed, so no menu can be answered by mistake."
+                  ? t("sessions.queue.tipCodexOn")
+                  : t("sessions.queue.tipClaudeOn")
                 : session.provider === "codex"
-                  ? "Install DevCorePilot's Codex hooks in Settings › Agents › Codex (then trust them in Codex with /hooks)."
-                  : "Not available for this agent: it has no documented turn-end hook DevCorePilot can use."
+                  ? t("sessions.queue.tipCodexOff")
+                  : t("sessions.queue.tipUnavailable")
             }
           >
             <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
-              Deliver at turn end
+              {t("sessions.queue.deliverAtEnd")}
               <Switch checked={canTurnEnd && turnEnd} disabled={!canTurnEnd} onCheckedChange={(v) => void setSetting(turnEndKey, v)} />
             </label>
           </Tooltip>
           <Tooltip
             label={
               canSend
-                ? "Types the next prompt into the terminal and presses Enter. Check the screen first: if the agent shows a menu, Enter would answer it."
-                : "Available when the agent reports a measured Ready state"
+                ? t("sessions.queue.tipSendOn")
+                : t("sessions.queue.tipSendOff")
             }
           >
             <span>
               <Button size="sm" variant="secondary" disabled={!canSend || pending.length === 0} onClick={sendNext}>
-                <Keyboard /> Type next now
+                <Keyboard /> {t("sessions.queue.typeNext")}
               </Button>
             </span>
           </Tooltip>
@@ -114,23 +116,23 @@ export function QueuePanel({ session }: { session: Session }) {
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-fg-subtle">
           {canTurnEnd
             ? turnEnd
-              ? "Delivered one by one at the end of each turn (Stop hook). Nothing is typed into the terminal."
-              : "Prompts marked “turn end” are delivered when the agent finishes a turn; the others wait for “Type next now” or the switch above."
-            : "Queued prompts are never typed by themselves: an agent can show its own menus after a turn without telling DevCorePilot."}
+              ? t("sessions.queue.infoAuto")
+              : t("sessions.queue.infoMarked")
+            : t("sessions.queue.infoManual")}
         </div>
       )}
       {paused && (
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-danger" role="status">
-          Usage ceiling reached ({quota?.ceiling}%): queued prompts wait until the usage window resets. Change the ceiling in Settings › Usage & quotas.
+          {t("sessions.queue.paused", { ceiling: quota?.ceiling ?? "" })}
         </div>
       )}
       {!session.statusConfidence || (session.provider === "codex" && session.statusConfidence === "estimated") ? (
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-fg-subtle">
-          Codex reports readiness after each completed turn. Send your first prompt in the terminal; the queue continues from there.
+          {t("sessions.queue.codexFirst")}
         </div>
       ) : null}
       <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
-        {items.length === 0 && <div className="py-3 text-center text-[11px] text-fg-subtle">No prompts queued.</div>}
+        {items.length === 0 && <div className="py-3 text-center text-[11px] text-fg-subtle">{t("sessions.queue.empty")}</div>}
         {items.map((it) => {
           const idx = pending.findIndex((p) => p.id === it.id);
           return (
@@ -142,16 +144,16 @@ export function QueuePanel({ session }: { session: Session }) {
                 <div className="flex-1">
                   <Textarea rows={3} value={editText} onChange={(e) => setEditText(e.target.value)} className="text-xs" />
                   <div className="mt-1 flex justify-end gap-1">
-                    <IconButton label="Cancel" onClick={() => setEditing(null)}><X /></IconButton>
+                    <IconButton label={t("common.cancel")} onClick={() => setEditing(null)}><X /></IconButton>
                     <IconButton
-                      label="Save"
+                      label={t("common.save")}
                       onClick={async () => {
                         try {
                           await api.queueUpdate(it.id, editText);
                           setEditing(null);
                           await load();
                         } catch (e) {
-                          toast({ kind: "error", title: "Cannot edit prompt", body: errorMessage(e) });
+                          toast({ kind: "error", title: t("sessions.queue.cannotEdit"), body: errorMessage(e) });
                         }
                       }}
                     >
@@ -162,17 +164,17 @@ export function QueuePanel({ session }: { session: Session }) {
               ) : (
                 <div className={`selectable line-clamp-3 flex-1 whitespace-pre-wrap text-xs ${it.status === "sent" ? "text-fg-subtle line-through decoration-fg-subtle/40" : "text-fg"}`}>
                   {it.autoDeliver && it.status === "pending" && canTurnEnd && (
-                    <span className="mr-1.5 rounded border border-accent/40 px-1 py-px text-[10px] text-accent">turn end</span>
+                    <span className="mr-1.5 rounded border border-accent/40 px-1 py-px text-[10px] text-accent">{t("sessions.queue.turnEnd")}</span>
                   )}
                   {it.body}
                 </div>
               )}
               {it.status === "pending" && editing !== it.id && (
                 <div className="flex shrink-0 opacity-0 transition-opacity group-hover:opacity-100">
-                  <IconButton label="Move up" disabled={idx === 0} onClick={() => void move(idx, -1)}><ArrowUp /></IconButton>
-                  <IconButton label="Move down" disabled={idx === pending.length - 1} onClick={() => void move(idx, 1)}><ArrowDown /></IconButton>
-                  <IconButton label="Edit" onClick={() => { setEditing(it.id); setEditText(it.body); }}><Pencil /></IconButton>
-                  <IconButton label="Remove" onClick={async () => { await api.queueRemove(it.id); await load(); }}><Trash2 /></IconButton>
+                  <IconButton label={t("sessions.queue.moveUp")} disabled={idx === 0} onClick={() => void move(idx, -1)}><ArrowUp /></IconButton>
+                  <IconButton label={t("sessions.queue.moveDown")} disabled={idx === pending.length - 1} onClick={() => void move(idx, 1)}><ArrowDown /></IconButton>
+                  <IconButton label={t("common.edit")} onClick={() => { setEditing(it.id); setEditText(it.body); }}><Pencil /></IconButton>
+                  <IconButton label={t("common.remove")} onClick={async () => { await api.queueRemove(it.id); await load(); }}><Trash2 /></IconButton>
                 </div>
               )}
             </div>
@@ -183,7 +185,7 @@ export function QueuePanel({ session }: { session: Session }) {
         <Textarea
           rows={2}
           value={draft}
-          placeholder="Queue a prompt… (Ctrl+Enter to add)"
+          placeholder={t("sessions.queue.placeholder")}
           className="text-xs"
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -191,7 +193,7 @@ export function QueuePanel({ session }: { session: Session }) {
           }}
         />
         <Button size="sm" variant="primary" disabled={!draft.trim()} onClick={add}>
-          Add
+          {t("common.add")}
         </Button>
       </div>
     </div>

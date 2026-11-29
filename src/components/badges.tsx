@@ -1,5 +1,6 @@
 import type { ProviderId, Session } from "../lib/types";
 import { cn, providerMeta, sessionLifecycle, statusMeta } from "../lib/utils";
+import { useT } from "../i18n";
 import { Tooltip } from "./ui";
 
 const providerMark: Record<ProviderId, string> = { "claude-code": "C", codex: "X", gemini: "G", opencode: "O", shell: "$" };
@@ -46,26 +47,27 @@ export function StatusDot({ session, className }: { session: Session; className?
 }
 
 export function StatusBadge({ session }: { session: Session }) {
+  const t = useT();
   const lc = sessionLifecycle(session);
   let label = statusMeta[session.status].label;
   let color = statusMeta[session.status].color;
   if (lc === "orphaned") {
-    label = "Orphaned";
+    label = t("badge.orphaned");
     color = "var(--warning)";
   } else if (!session.live && session.status !== "failed") {
-    label = lc === "resumable" ? "Resumable" : "Ended";
+    label = lc === "resumable" ? t("badge.resumable") : t("badge.ended");
     color = "var(--fg-subtle)";
   }
   const estimated = session.live && session.statusConfidence === "estimated";
   const tip = estimated
-    ? "Estimated: this provider has not reported a documented status event yet. DevCorePilot never guesses from terminal text."
+    ? t("badge.tipEstimated")
     : lc === "orphaned"
-      ? "A process from a previous run may still be alive. It cannot be re-attached; you can terminate it."
+      ? t("badge.tipOrphaned")
       : lc === "resumable"
-        ? "The process has stopped. The conversation can be resumed through the provider's official resume command."
+        ? t("badge.tipResumable")
         : lc === "historical"
-          ? "No provider session id is known; this session can only be inspected."
-          : "Reported by a documented provider event.";
+          ? t("badge.tipHistorical")
+          : t("badge.tipMeasured");
   return (
     <Tooltip label={tip}>
       <span
@@ -74,7 +76,7 @@ export function StatusBadge({ session }: { session: Session }) {
       >
         <StatusDot session={session} />
         {label}
-        {estimated && <span className="opacity-70">· est.</span>}
+        {estimated && <span className="opacity-70">· {t("status.estimatedShort")}</span>}
       </span>
     </Tooltip>
   );

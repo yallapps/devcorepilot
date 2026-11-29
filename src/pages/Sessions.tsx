@@ -4,6 +4,7 @@ import { ExternalSessions } from "../components/sessions/ExternalSessions";
 import { SessionRow } from "../components/sessions/SessionCard";
 import { BroadcastDialog, flattenGroups } from "../components/sessions/OrganizeDialogs";
 import { Button, Card, Dialog, EmptyState, IconButton, Input, PageHeader, Select } from "../components/ui";
+import { useT } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { ProviderId, Session, SessionGroup, SessionStatus } from "../lib/types";
 import { AGENTS, providerMeta, SESSION_COLORS } from "../lib/utils";
@@ -12,6 +13,7 @@ import { useApp } from "../stores/app";
 type StatusFilter = "all" | "live" | "needs_input" | "resumable" | "failed" | "archived";
 
 export function SessionList({ provider, projectId, title }: { provider?: ProviderId; projectId?: string; title?: string }) {
+  const tt = useT();
   const { sessions, projects, openNewSession } = useApp();
   const [query, setQuery] = useState("");
   const [prov, setProv] = useState<ProviderId | "">(provider ?? "");
@@ -62,53 +64,53 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
   return (
     <div className="flex h-full flex-col">
       <PageHeader
-        title={title ?? (provider ? `${providerMeta[provider].label} sessions` : "All sessions")}
-        subtitle={`${list.length} session${list.length === 1 ? "" : "s"}`}
+        title={title ?? (provider ? tt("pages.sessions.providerSessions", { provider: providerMeta[provider].label }) : tt("pages.sessions.allSessions"))}
+        subtitle={tt("common.sessions", { n: list.length })}
         actions={
           <Button variant="primary" onClick={() => openNewSession({ provider, projectId })}>
-            <Plus /> New session
+            <Plus /> {tt("pages.sessions.newSession")}
           </Button>
         }
       />
       <div className="flex flex-wrap items-center gap-2 border-b border-border px-8 py-3">
         <div className="relative w-72">
           <Search className="absolute left-2.5 top-2 size-4 text-fg-subtle" />
-          <Input className="pl-8" placeholder="Search name, folder, message, id…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <Input className="pl-8" placeholder={tt("pages.sessions.searchPlaceholder")} value={query} onChange={(e) => setQuery(e.target.value)} />
         </div>
         {!provider && (
-          <Select className="w-40" value={prov} onChange={(e) => setProv(e.target.value as ProviderId | "")} aria-label="Provider">
-            <option value="">All agents</option>
+          <Select className="w-40" value={prov} onChange={(e) => setProv(e.target.value as ProviderId | "")} aria-label={tt("pages.sessions.provider")}>
+            <option value="">{tt("pages.sessions.allAgents")}</option>
             {AGENTS.map((p) => <option key={p} value={p}>{providerMeta[p].label}</option>)}
-            <option value="shell">Terminals</option>
+            <option value="shell">{tt("pages.sessions.terminals")}</option>
           </Select>
         )}
         {!projectId && (
-          <Select className="w-48" value={proj} onChange={(e) => setProj(e.target.value)} aria-label="Project">
-            <option value="">All projects</option>
+          <Select className="w-48" value={proj} onChange={(e) => setProj(e.target.value)} aria-label={tt("pages.sessions.project")}>
+            <option value="">{tt("pages.sessions.allProjects")}</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
             ))}
           </Select>
         )}
-        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label="Status">
-          <option value="all">Any status</option>
-          <option value="live">Running</option>
-          <option value="needs_input">Needs input</option>
-          <option value="resumable">Resumable</option>
-          <option value="failed">Failed</option>
-          <option value="archived">Archived</option>
+        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label={tt("pages.sessions.status")}>
+          <option value="all">{tt("pages.sessions.anyStatus")}</option>
+          <option value="live">{tt("pages.sessions.running")}</option>
+          <option value="needs_input">{tt("status.waiting_for_input")}</option>
+          <option value="resumable">{tt("pages.sessions.resumable")}</option>
+          <option value="failed">{tt("status.failed")}</option>
+          <option value="archived">{tt("pages.sessions.archived")}</option>
         </Select>
         <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          <input type="checkbox" checked={byGroup} onChange={(e) => setByGroup(e.target.checked)} aria-label="Group by group" /> By group
+          <input type="checkbox" checked={byGroup} onChange={(e) => setByGroup(e.target.checked)} aria-label={tt("pages.sessions.groupByGroup")} /> {tt("pages.sessions.byGroup")}
         </label>
         <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setBroadcast(true)} disabled={!Object.values(sessions).some((s) => s.live)}>
-          <Send /> Queue in several…
+          <Send /> {tt("pages.sessions.broadcast")}
         </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-4">
         {list.length === 0 ? (
           <Card>
-            <EmptyState title="No sessions match" body={query ? "Try another search term or filter." : "Sessions you start will appear here, including after restarts."} />
+            <EmptyState title={tt("pages.sessions.noMatch")} body={query ? tt("pages.sessions.tryOther") : tt("pages.sessions.willAppear")} />
           </Card>
         ) : byGroup ? (
           <GroupedSessions sessions={list} showProject={!projectId} />
@@ -126,6 +128,7 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
 
 /** Sessions under their group and sub-groups (collapsible), then the ungrouped ones. */
 function GroupedSessions({ sessions, showProject }: { sessions: Session[]; showProject: boolean }) {
+  const tt = useT();
   const toast = useApp((s) => s.toast);
   const [groups, setGroups] = useState<SessionGroup[]>([]);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -148,23 +151,23 @@ function GroupedSessions({ sessions, showProject }: { sessions: Session[]; showP
       <Dialog
         open={renaming != null}
         onOpenChange={(o) => !o && setRenaming(null)}
-        title="Rename group"
+        title={tt("pages.sessions.renameGroup")}
         footer={
           <Button
             variant="primary"
             disabled={!renaming?.name.trim()}
             onClick={async () => {
               if (!renaming) return;
-              await api.groupUpdate(renaming.id, { name: renaming.name }).catch((e) => toast({ kind: "error", title: "Not renamed", body: errorMessage(e) }));
+              await api.groupUpdate(renaming.id, { name: renaming.name }).catch((e) => toast({ kind: "error", title: tt("pages.sessions.notRenamed"), body: errorMessage(e) }));
               setRenaming(null);
               void load();
             }}
           >
-            Rename
+            {tt("pages.sessions.rename")}
           </Button>
         }
       >
-        <Input autoFocus value={renaming?.name ?? ""} maxLength={100} onChange={(e) => setRenaming((r) => (r ? { ...r, name: e.target.value } : r))} aria-label="Group name" />
+        <Input autoFocus value={renaming?.name ?? ""} maxLength={100} onChange={(e) => setRenaming((r) => (r ? { ...r, name: e.target.value } : r))} aria-label={tt("pages.sessions.groupName")} />
       </Dialog>
       {flat.filter(({ group }) => !hidden(group)).map(({ group, depth }) => {
         const own = sessions.filter((s) => s.groupId === group.id);
@@ -184,13 +187,13 @@ function GroupedSessions({ sessions, showProject }: { sessions: Session[]; showP
               <span className="text-[11px] text-fg-subtle">{own.length}</span>
               <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100">
                 <IconButton
-                  label="Rename group"
+                  label={tt("pages.sessions.renameGroup")}
                   onClick={() => setRenaming({ id: group.id, name: group.name })}
                 >
                   <Pencil />
                 </IconButton>
                 <IconButton
-                  label="Delete group (its sessions are kept, ungrouped)"
+                  label={tt("pages.sessions.deleteGroup")}
                   onClick={async () => {
                     await api.groupDelete(group.id);
                     void load();
@@ -210,7 +213,7 @@ function GroupedSessions({ sessions, showProject }: { sessions: Session[]; showP
       })}
       {ungrouped.length > 0 && (
         <div>
-          <div className="mb-1 text-[13px] font-medium text-fg-muted">No group <span className="text-[11px] text-fg-subtle">{ungrouped.length}</span></div>
+          <div className="mb-1 text-[13px] font-medium text-fg-muted">{tt("pages.sessions.noGroup")} <span className="text-[11px] text-fg-subtle">{ungrouped.length}</span></div>
           <Card className="overflow-hidden">
             {ungrouped.map((s) => <SessionRow key={s.id} session={s} showProject={showProject} />)}
           </Card>

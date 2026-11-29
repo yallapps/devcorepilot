@@ -7,19 +7,21 @@ import { QueuePanel } from "../components/sessions/QueuePanel";
 import { MuteButton, SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
 import { TerminalView } from "../components/terminal/TerminalView";
 import { Button, ConfirmDialog, EmptyState, IconButton, Tooltip } from "../components/ui";
+import { tr, useT } from "../i18n";
 import { api } from "../lib/api";
 import type { Session } from "../lib/types";
 import { cn, samePath, sessionLifecycle } from "../lib/utils";
 import { selectSessionsSorted, useApp, type Layout } from "../stores/app";
 
 function PanePicker({ pane }: { pane: number }) {
+  const t = useT();
   const { sessions, openInWorkspace, openNewSession, panes } = useApp();
   const candidates = selectSessionsSorted(sessions).filter((s) => s.live && !panes.includes(s.id)).slice(0, 8);
   return (
     <EmptyState
       icon={<SquareTerminal />}
-      title="Empty panel"
-      body={candidates.length ? "Open a running session here, or start a new one." : "Start a session to use this panel."}
+      title={t("pages.workspace.emptyPanel")}
+      body={candidates.length ? t("pages.workspace.pickBody") : t("pages.workspace.pickBodyNone")}
       action={
         <div className="flex flex-col items-center gap-2">
           {candidates.map((s) => (
@@ -29,7 +31,7 @@ function PanePicker({ pane }: { pane: number }) {
             </button>
           ))}
           <Button variant="primary" size="sm" onClick={() => openNewSession()}>
-            <Plus /> New session
+            <Plus /> {t("pages.workspace.newSession")}
           </Button>
         </div>
       }
@@ -38,27 +40,28 @@ function PanePicker({ pane }: { pane: number }) {
 }
 
 function NotLive({ session }: { session: Session }) {
+  const t = useT();
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
   const [busy, setBusy] = useState(false);
   return (
     <EmptyState
       icon={<SquareTerminal />}
-      title={lc === "orphaned" ? "Orphaned process" : session.status === "failed" ? "Session failed" : "Session ended"}
+      title={lc === "orphaned" ? t("pages.workspace.orphaned") : session.status === "failed" ? t("pages.workspace.failed") : t("pages.workspace.ended")}
       body={
         lc === "resumable"
-          ? "The process has exited. Resume reopens the conversation through the provider's official resume command (no terminal output was saved for this run)."
+          ? t("pages.workspace.bodyResumable")
           : lc === "orphaned"
-            ? "A process from a previous DevCorePilot run may still be alive. Its terminal cannot be re-attached."
-            : "No provider session id was captured, so this session can only be inspected."
+            ? t("pages.workspace.bodyOrphaned")
+            : t("pages.workspace.bodyInspect")
       }
       action={
         lc === "resumable" ? (
           <Button variant="primary" loading={busy} onClick={async () => { setBusy(true); await cmd.resume(session); setBusy(false); }}>
-            <RotateCcw /> {session.provider === "shell" ? "Open a new shell" : "Resume session"}
+            <RotateCcw /> {session.provider === "shell" ? t("pages.workspace.openShell") : t("pages.workspace.resume")}
           </Button>
         ) : lc === "orphaned" ? (
-          <Button variant="outline" onClick={() => void cmd.killOrphan(session)}>Terminate process</Button>
+          <Button variant="outline" onClick={() => void cmd.killOrphan(session)}>{t("pages.workspace.terminate")}</Button>
         ) : undefined
       }
     />
@@ -71,6 +74,7 @@ function NotLive({ session }: { session: Session }) {
  * (never done automatically — the dialog asks for confirmation at every step).
  */
 function WorktreeEndBanner({ session }: { session: Session }) {
+  const t = useT();
   const [state, setState] = useState<{ branch: string | null; dirty: number } | null>(null);
   const [open, setOpen] = useState(false);
   const { projectId, worktreePath } = session;
@@ -97,11 +101,11 @@ function WorktreeEndBanner({ session }: { session: Session }) {
     <div className="flex shrink-0 items-center gap-2 border-b border-border bg-accent/5 px-3 py-1.5 text-xs text-fg-muted">
       <FolderGit2 className="size-3.5 text-accent" />
       <span>
-        This session worked on its own branch <b className="font-mono text-fg">{state.branch ?? "detached"}</b>
-        {state.dirty > 0 ? ` — ${state.dirty} uncommitted change${state.dirty === 1 ? "" : "s"}` : ""}.
+        {t("pages.workspace.worktreeBanner")} <b className="font-mono text-fg">{state.branch ?? t("pages.workspace.detached")}</b>
+        {state.dirty > 0 ? t("pages.workspace.uncommitted", { n: state.dirty }) : ""}.
       </span>
       <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setOpen(true)}>
-        Review & merge…
+        {t("pages.workspace.reviewMerge")}
       </Button>
       {open && <WorktreeDialog projectId={projectId} worktree={worktreePath} sessionLive={session.live} onClose={() => setOpen(false)} />}
     </div>
@@ -109,6 +113,7 @@ function WorktreeEndBanner({ session }: { session: Session }) {
 }
 
 function EndedView({ session }: { session: Session }) {
+  const t = useT();
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
   const [hasOutput, setHasOutput] = useState<boolean | null>(null);
@@ -129,11 +134,11 @@ function EndedView({ session }: { session: Session }) {
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center gap-3 border-b border-border bg-bg-subtle px-3 py-1.5 text-xs text-fg-muted">
         <span>
-          <b className="text-fg">{session.status === "failed" ? "Session failed." : "Session ended."}</b> Last saved output, read-only.
+          <b className="text-fg">{session.status === "failed" ? t("pages.workspace.failedLabel") : t("pages.workspace.endedLabel")}</b> {t("pages.workspace.lastOutput")}
         </span>
         {lc === "resumable" && (
           <Button size="sm" variant="primary" className="ml-auto" loading={busy} onClick={async () => { setBusy(true); await cmd.resume(session); setBusy(false); }}>
-            <RotateCcw /> {session.provider === "shell" ? "Open a new shell" : "Resume session"}
+            <RotateCcw /> {session.provider === "shell" ? t("pages.workspace.openShell") : t("pages.workspace.resume")}
           </Button>
         )}
       </div>
@@ -145,6 +150,7 @@ function EndedView({ session }: { session: Session }) {
 }
 
 function PaneView({ index }: { index: number }) {
+  const t = useT();
   const { panes, sessions, activePane, setActivePane, closePane } = useApp();
   const cmd = useSessionCommands();
   const id = panes[index];
@@ -166,24 +172,24 @@ function PaneView({ index }: { index: number }) {
             <StatusBadge session={session} />
             <div className="ml-auto flex items-center">
               {session.provider !== "shell" && (
-                <IconButton label={queueOpen ? "Hide prompt queue" : "Prompt queue"} onClick={() => setQueueOpen((v) => !v)} className={queueOpen ? "text-accent" : undefined}>
+                <IconButton label={queueOpen ? t("pages.workspace.hideQueue") : t("pages.workspace.showQueue")} onClick={() => setQueueOpen((v) => !v)} className={queueOpen ? "text-accent" : undefined}>
                   <ListOrdered />
                 </IconButton>
               )}
               {session.live && (
-                <IconButton label="Stop session" onClick={() => setConfirmStop(true)}>
+                <IconButton label={t("pages.workspace.stopSession")} onClick={() => setConfirmStop(true)}>
                   <Square />
                 </IconButton>
               )}
               <MuteButton sessionId={session.id} />
               <SessionMenu session={session} />
-              <IconButton label="Close panel (session keeps running)" onClick={() => closePane(index)}>
+              <IconButton label={t("pages.workspace.closePanel")} onClick={() => closePane(index)}>
                 <X />
               </IconButton>
             </div>
           </>
         ) : (
-          <span className="text-xs text-fg-subtle">Panel {index + 1}</span>
+          <span className="text-xs text-fg-subtle">{t("pages.workspace.panelN", { n: index + 1 })}</span>
         )}
       </div>
       <div className="min-h-0 flex-1">
@@ -216,10 +222,10 @@ function PaneView({ index }: { index: number }) {
         <ConfirmDialog
           open={confirmStop}
           onOpenChange={setConfirmStop}
-          title="Stop this session?"
+          title={t("pages.workspace.stopTitle")}
           danger
-          confirmLabel="Stop session"
-          body="The agent process and its children will be terminated. The conversation remains resumable through the provider."
+          confirmLabel={t("pages.workspace.stopSession")}
+          body={t("pages.workspace.stopBody")}
           onConfirm={() => cmd.stop(session)}
         />
       )}
@@ -227,25 +233,26 @@ function PaneView({ index }: { index: number }) {
   );
 }
 
-const layouts: { id: Layout; icon: React.ReactNode; label: string }[] = [
-  { id: "1", icon: <Square />, label: "Single terminal" },
-  { id: "2", icon: <Columns2 />, label: "Two panels" },
-  { id: "4", icon: <Grid2x2 />, label: "Four panels" },
+const layouts: { id: Layout; icon: React.ReactNode; label: () => string }[] = [
+  { id: "1", icon: <Square />, label: () => tr("pages.workspace.layoutSingle") },
+  { id: "2", icon: <Columns2 />, label: () => tr("pages.workspace.layoutTwo") },
+  { id: "4", icon: <Grid2x2 />, label: () => tr("pages.workspace.layoutFour") },
 ];
 
 export function WorkspacePage() {
+  const t = useT();
   const { layout, setLayout, toggleRightPanel, rightPanelOpen, openNewSession } = useApp();
   const sep = (o: "h" | "v") => <Separator className={cn("bg-border transition-colors hover:bg-accent", o === "h" ? "w-1" : "h-1")} />;
 
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3">
-        <span className="text-[13px] font-semibold">Workspace</span>
+        <span className="text-[13px] font-semibold">{t("pages.workspace.title")}</span>
         <div className="ml-3 flex items-center rounded-md border border-border bg-panel p-0.5">
           {layouts.map((l) => (
-            <Tooltip key={l.id} label={l.label}>
+            <Tooltip key={l.id} label={l.label()}>
               <button
-                aria-label={l.label}
+                aria-label={l.label()}
                 onClick={() => setLayout(l.id)}
                 className={cn("flex size-7 items-center justify-center rounded [&_svg]:size-3.5", layout === l.id ? "bg-hover text-fg" : "text-fg-subtle hover:text-fg")}
               >
@@ -256,9 +263,9 @@ export function WorkspacePage() {
         </div>
         <div className="ml-auto flex items-center gap-1">
           <Button size="sm" variant="secondary" onClick={() => openNewSession()}>
-            <Plus /> New session
+            <Plus /> {t("pages.workspace.newSession")}
           </Button>
-          <IconButton label={rightPanelOpen ? "Hide details panel" : "Show details panel"} onClick={toggleRightPanel}>
+          <IconButton label={rightPanelOpen ? t("pages.workspace.hideDetails") : t("pages.workspace.showDetails")} onClick={toggleRightPanel}>
             <PanelRight />
           </IconButton>
         </div>

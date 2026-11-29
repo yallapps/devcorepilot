@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, onMemoryUpdated } from "../../lib/api";
 import type { AiMemory, GitOverview, Session, SessionEvent } from "../../lib/types";
 import { basename, relativeTime } from "../../lib/utils";
+import { useT, type MessageKey, type T, dateLocale } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { ProviderLabel, StatusBadge } from "../badges";
 import { ChangesDialog } from "../git/ChangesDialog";
@@ -13,13 +14,14 @@ import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
 import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
 function Row({ label, children, copy }: { label: string; children: React.ReactNode; copy?: string }) {
+  const t = useT();
   return (
     <div className="grid grid-cols-[88px_minmax(0,1fr)] items-start gap-2 py-1 text-xs">
       <span className="text-fg-subtle">{label}</span>
       <span className="flex min-w-0 items-center gap-1 text-fg">
         <span className="selectable truncate">{children}</span>
         {copy && (
-          <button aria-label={`Copy ${label}`} className="shrink-0 text-fg-subtle hover:text-fg" onClick={() => void copyText(copy)}>
+          <button aria-label={t("layout.copyLabel", { label })} className="shrink-0 text-fg-subtle hover:text-fg" onClick={() => void copyText(copy)}>
             <Copy className="size-3" />
           </button>
         )}
@@ -28,28 +30,15 @@ function Row({ label, children, copy }: { label: string; children: React.ReactNo
   );
 }
 
-const eventLabel: Record<string, string> = {
-  started: "Process started",
-  resumed: "Resumed via provider",
-  resume_requested: "Resume requested",
-  shell_restarted: "New shell opened",
-  stop_requested: "Stop requested",
-  exited: "Process exited",
-  spawn_failed: "Failed to start",
-  orphan_detected: "Orphaned process detected",
-  orphan_terminated: "Orphaned process terminated",
-  recovered_after_restart: "Recovered after restart",
-  provider_session_id: "Provider session id captured",
-  queue_prompt_sent: "Queued prompt sent",
-  secrets_injected: "Secrets set from the keychain",
-};
+const EVENT_KINDS = new Set(["started", "resumed", "resume_requested", "shell_restarted", "stop_requested", "exited", "spawn_failed", "orphan_detected", "orphan_terminated", "recovered_after_restart", "provider_session_id", "queue_prompt_sent", "secrets_injected"]);
 
-function label(kind: string) {
+function label(kind: string, t: T) {
   if (kind.startsWith("agent:")) return kind.slice(6);
-  return eventLabel[kind] ?? kind;
+  return EVENT_KINDS.has(kind) ? t(`layout.event.${kind}` as MessageKey) : kind;
 }
 
 export function SessionGit({ session }: { session: Session }) {
+  const t = useT();
   const [git, setGit] = useState<GitOverview | null>(null);
   const [diffFile, setDiffFile] = useState<string | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
@@ -60,20 +49,20 @@ export function SessionGit({ session }: { session: Session }) {
   }, [session.projectId, session.worktreePath]);
   useEffect(load, [load, session.status]);
   if (!session.projectId || !git) return null;
-  if (!git.isRepo) return <div className="text-xs text-fg-subtle">Not a Git repository.</div>;
+  if (!git.isRepo) return <div className="text-xs text-fg-subtle">{t("layout.git.notRepo")}</div>;
   const st = git.status!;
   return (
     <div>
-      <SectionTitle action={<IconButton label="Refresh Git status" onClick={load}><RefreshCw /></IconButton>}>Git</SectionTitle>
+      <SectionTitle action={<IconButton label={t("layout.git.refresh")} onClick={load}><RefreshCw /></IconButton>}>Git</SectionTitle>
       <div className="mb-2 flex items-center gap-2 text-xs">
         <GitBranch className="size-3.5 text-fg-subtle" />
-        <span className="font-medium">{st.branch ?? "detached"}</span>
+        <span className="font-medium">{st.branch ?? t("layout.git.detached")}</span>
         {(st.ahead > 0 || st.behind > 0) && (
           <span className="text-fg-subtle">
             ↑{st.ahead} ↓{st.behind}
           </span>
         )}
-        <span className="ml-auto text-fg-subtle">{st.clean ? "clean" : `${st.files.length} changed`}</span>
+        <span className="ml-auto text-fg-subtle">{st.clean ? t("layout.git.clean") : t("layout.git.changed", { n: st.files.length })}</span>
       </div>
       <div className="max-h-56 overflow-y-auto">
         {st.files.slice(0, 200).map((f) => (
@@ -93,11 +82,11 @@ export function SessionGit({ session }: { session: Session }) {
       </div>
       <div className="mt-2 flex flex-wrap gap-1.5">
         <Button size="sm" variant="secondary" onClick={() => setChangesOpen(true)}>
-          <ListChecks /> Review & commit
+          <ListChecks /> {t("layout.git.reviewCommit")}
         </Button>
         {session.worktreePath && (
           <Button size="sm" variant="secondary" onClick={() => setWorktreeOpen(true)}>
-            <FolderGit2 /> Worktree & merge
+            <FolderGit2 /> {t("layout.git.worktreeMerge")}
           </Button>
         )}
       </div>
@@ -116,6 +105,7 @@ export function SessionGit({ session }: { session: Session }) {
 
 /** The session's AI memory (opt-in). Summarizing sends the conversation to its provider. */
 function SessionMemory({ session }: { session: Session }) {
+  const t = useT();
   const { toast, navigate } = useApp();
   const [memory, setMemory] = useState<AiMemory | null>(null);
   const [enabled, setEnabled] = useState(false);
@@ -144,28 +134,28 @@ function SessionMemory({ session }: { session: Session }) {
                 try {
                   setMemory(await api.aiMemorySummarize(session.id));
                 } catch (e) {
-                  toast({ kind: "error", title: "No summary", body: errorMessage(e) });
+                  toast({ kind: "error", title: t("layout.mem.noSummary"), body: errorMessage(e) });
                 } finally {
                   setBusy(false);
                 }
               }}
             >
-              <Brain /> {memory ? "Update" : "Summarize now"}
+              <Brain /> {memory ? t("layout.mem.update") : t("layout.mem.summarizeNow")}
             </Button>
           ) : undefined
         }
       >
-        Memory
+        {t("layout.memory")}
       </SectionTitle>
       {memory ? (
         <button className="w-full rounded-md border border-border bg-panel-2 p-2.5 text-left text-xs hover:border-border-strong" onClick={() => navigate({ name: "memory" })}>
           <div className="font-medium text-fg">{memory.title}</div>
           <div className="mt-1 line-clamp-4 text-fg-muted">{memory.summary}</div>
-          {memory.items.length > 0 && <div className="mt-1 text-[11px] text-fg-subtle">{memory.items.length} items · open Memory to edit</div>}
+          {memory.items.length > 0 && <div className="mt-1 text-[11px] text-fg-subtle">{t("layout.mem.items", { n: memory.items.length })}</div>}
         </button>
       ) : (
         <div className="text-xs text-fg-subtle">
-          {session.live ? "Summarized when the session ends." : session.providerSessionId ? "No summary yet." : "No provider session id: cannot be summarized."}
+          {session.live ? t("layout.mem.atEnd") : session.providerSessionId ? t("layout.mem.none") : t("layout.mem.noProviderId")}
         </div>
       )}
     </div>
@@ -173,6 +163,7 @@ function SessionMemory({ session }: { session: Session }) {
 }
 
 export function SessionDetails({ session }: { session: Session }) {
+  const t = useT();
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const projects = useApp((s) => s.projects);
   const project = projects.find((p) => p.id === session.projectId);
@@ -198,23 +189,23 @@ export function SessionDetails({ session }: { session: Session }) {
 
       {session.lastMessage && (
         <div className="rounded-md border border-border bg-panel-2 p-2.5 text-xs leading-relaxed text-fg-muted">
-          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">Last agent message</div>
+          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{t("layout.details.lastMessage")}</div>
           <div className="selectable line-clamp-6 whitespace-pre-wrap">{session.lastMessage}</div>
         </div>
       )}
 
       <div>
-        <SectionTitle>Details</SectionTitle>
-        <Row label="Project">{project?.name ?? "—"}</Row>
-        <Row label="Directory" copy={session.cwd}>{session.cwd}</Row>
-        <Row label={session.provider === "shell" ? "Shell" : "Session id"} copy={session.providerSessionId ?? undefined}>
-          {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" || session.provider === "opencode" ? "captured after first turn" : session.provider === "gemini" ? "captured at start" : "—")}
+        <SectionTitle>{t("layout.details.title")}</SectionTitle>
+        <Row label={t("layout.details.project")}>{project?.name ?? "—"}</Row>
+        <Row label={t("layout.details.directory")} copy={session.cwd}>{session.cwd}</Row>
+        <Row label={session.provider === "shell" ? t("layout.details.shell") : t("layout.details.sessionId")} copy={session.providerSessionId ?? undefined}>
+          {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" || session.provider === "opencode" ? t("layout.details.afterFirstTurn") : session.provider === "gemini" ? t("layout.details.atStart") : "—")}
         </Row>
         {session.pid != null && <Row label="PID">{session.pid}</Row>}
-        <Row label="Created">{new Date(session.createdAt).toLocaleString()}</Row>
-        <Row label="Last activity">{relativeTime(session.lastActivityAt)}</Row>
-        {session.exitCode != null && <Row label="Exit code">{session.exitCode}</Row>}
-        <Row label="Status source">{session.provider === "shell" ? "Process (running / exit code)" : session.statusConfidence === "measured" ? "Provider event (measured)" : "Estimated"}</Row>
+        <Row label={t("layout.details.created")}>{new Date(session.createdAt).toLocaleString(dateLocale())}</Row>
+        <Row label={t("layout.details.lastActivity")}>{relativeTime(session.lastActivityAt)}</Row>
+        {session.exitCode != null && <Row label={t("layout.details.exitCode")}>{session.exitCode}</Row>}
+        <Row label={t("layout.details.statusSource")}>{session.provider === "shell" ? t("layout.details.sourceProcess") : session.statusConfidence === "measured" ? t("layout.details.sourceMeasured") : t("layout.details.sourceEstimated")}</Row>
       </div>
 
       {session.provider !== "shell" && <SessionMemory session={session} />}
@@ -222,16 +213,16 @@ export function SessionDetails({ session }: { session: Session }) {
       <SessionGit session={session} />
 
       <div>
-        <SectionTitle>Activity</SectionTitle>
+        <SectionTitle>{t("layout.details.activity")}</SectionTitle>
         {events.length === 0 ? (
-          <div className="text-xs text-fg-subtle">No events yet.</div>
+          <div className="text-xs text-fg-subtle">{t("layout.details.noEvents")}</div>
         ) : (
           <ol className="relative space-y-2 border-l border-border pl-3">
             {events.map((e) => (
               <li key={e.id} className="text-xs">
                 <span className="absolute -left-[3px] mt-1.5 size-1.5 rounded-full bg-border-strong" />
                 <div className="flex justify-between gap-2">
-                  <span className="text-fg">{label(e.kind)}</span>
+                  <span className="text-fg">{label(e.kind, t)}</span>
                   <span className="shrink-0 text-fg-subtle">{relativeTime(e.createdAt)}</span>
                 </div>
                 {e.detail && <div className="selectable line-clamp-2 text-fg-subtle">{e.detail}</div>}
@@ -245,6 +236,7 @@ export function SessionDetails({ session }: { session: Session }) {
 }
 
 export function RightPanel() {
+  const t = useT();
   const { selectedSessionId, sessions, rightPanelOpen } = useApp();
   if (!rightPanelOpen) return null;
   const session = selectedSessionId ? sessions[selectedSessionId] : undefined;
@@ -253,7 +245,7 @@ export function RightPanel() {
       {session ? (
         <SessionDetails session={session} />
       ) : (
-        <EmptyState title="No session selected" body="Select a session to see its status, Git changes and activity." />
+        <EmptyState title={t("layout.details.noSession")} body={t("layout.details.noSessionBody")} />
       )}
       {session && <div className="mt-6 text-[10px] text-fg-subtle">{basename(session.cwd)}</div>}
     </aside>

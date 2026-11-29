@@ -9,6 +9,8 @@ OpenAI Codex CLI sessions in integrated terminals, tracks their status through t
 documented events, and keeps your sessions, projects, Git worktrees, prompts and project memory
 organized — with no account and no cloud backend.
 
+Security model and how to report a vulnerability: [`SECURITY.md`](SECURITY.md).
+
 ## Features (v0.1)
 
 | Area | What you get |
@@ -102,7 +104,7 @@ the UI is driven end to end without touching your real data.
 - Secrets: an agent that prints a secret puts it in its own terminal output, which DevCorePilot saves for ended
   sessions (last 1 MB). Linux needs a Secret Service (GNOME Keyring, KWallet…); without one, saving a secret fails
   (no plain-text fallback).
-- UI language: English.
+- UI languages: English and French (Settings › Appearance › Language); error messages from the core stay in English.
 - Verified end-to-end on Windows 11. macOS and Linux are compiled and unit-tested by CI but
   have not yet been validated manually.
 

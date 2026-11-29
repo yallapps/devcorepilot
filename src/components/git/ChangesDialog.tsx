@@ -2,6 +2,7 @@ import { GitCommitHorizontal, RefreshCw, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { FileChange, GitStatus } from "../../lib/types";
+import { useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, ConfirmDialog, Dialog, IconButton, Spinner, Textarea } from "../ui";
 import { DiffView } from "./DiffDialog";
@@ -28,6 +29,7 @@ export function ChangesDialog({
   onClose: () => void;
   onCommitted?: () => void;
 }) {
+  const t = useT();
   const { toast } = useApp();
   const [status, setStatus] = useState<GitStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +43,7 @@ export function ChangesDialog({
   const load = useCallback(async () => {
     try {
       const o = await api.gitOverview(projectId, worktree);
-      if (!o.isRepo || !o.status) throw new Error("Not a Git repository.");
+      if (!o.isRepo || !o.status) throw new Error(t("settings.changes.notRepo"));
       setStatus(o.status);
       setError(null);
       setSelected((cur) => (cur && o.status!.files.some((f) => f.path === cur) ? cur : o.status!.files[0]?.path ?? null));
@@ -76,10 +78,10 @@ export function ChangesDialog({
   const files = status?.files ?? [];
   const staged = files.filter(isStaged);
   const toggle = (f: FileChange) =>
-    run(isStaged(f) ? "Cannot unstage" : "Cannot stage", () => api.gitStage(projectId, [f.path], !isStaged(f), worktree));
+    run(isStaged(f) ? t("settings.changes.cannotUnstage") : t("settings.changes.cannotStage"), () => api.gitStage(projectId, [f.path], !isStaged(f), worktree));
   const stageAll = (on: boolean) => {
     const paths = files.filter((f) => (on ? hasUnstaged(f) : isStaged(f))).map((f) => f.path);
-    if (paths.length) void run(on ? "Cannot stage" : "Cannot unstage", () => api.gitStage(projectId, paths, on, worktree));
+    if (paths.length) void run(on ? t("settings.changes.cannotStage") : t("settings.changes.cannotUnstage"), () => api.gitStage(projectId, paths, on, worktree));
   };
   const conflicted = files.some((f) => f.kind === "conflicted");
   const canCommit = staged.length > 0 && message.trim().length > 0 && !conflicted && !busy;
@@ -88,8 +90,8 @@ export function ChangesDialog({
     <Dialog
       open
       onOpenChange={(o) => !o && onClose()}
-      title="Changes"
-      description={`${worktree ?? "Main folder"} · branch ${status?.branch ?? "…"}`}
+      title={t("settings.changes.title")}
+      description={t("settings.changes.description", { where: worktree ?? t("settings.changes.mainFolder"), branch: status?.branch ?? "…" })}
       width="max-w-6xl"
     >
       {error && <div className="mb-2 text-xs text-danger">{error}</div>}
@@ -99,14 +101,14 @@ export function ChangesDialog({
         <div className="grid h-[62vh] grid-cols-[280px_minmax(0,1fr)] gap-3">
           <div className="flex min-h-0 flex-col rounded-md border border-border">
             <div className="flex h-8 items-center gap-2 border-b border-border px-2 text-[11px] text-fg-subtle">
-              <span>{files.length} changed · {staged.length} staged</span>
+              <span>{t("settings.changes.counts", { changed: files.length, staged: staged.length })}</span>
               <div className="ml-auto flex">
-                <Button size="sm" variant="ghost" disabled={busy || !files.some(hasUnstaged)} onClick={() => stageAll(true)}>Stage all</Button>
-                <IconButton label="Refresh" onClick={() => void load()}><RefreshCw /></IconButton>
+                <Button size="sm" variant="ghost" disabled={busy || !files.some(hasUnstaged)} onClick={() => stageAll(true)}>{t("settings.changes.stageAll")}</Button>
+                <IconButton label={t("common.refresh")} onClick={() => void load()}><RefreshCw /></IconButton>
               </div>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-1" role="list" aria-label="Changed files">
-              {files.length === 0 && <div className="py-6 text-center text-xs text-fg-subtle">No changes.</div>}
+            <div className="min-h-0 flex-1 overflow-y-auto p-1" role="list" aria-label={t("settings.changes.changedFiles")}>
+              {files.length === 0 && <div className="py-6 text-center text-xs text-fg-subtle">{t("settings.changes.none")}</div>}
               {files.map((f) => (
                 <div
                   key={f.path}
@@ -115,13 +117,13 @@ export function ChangesDialog({
                 >
                   <input
                     type="checkbox"
-                    aria-label={`Stage ${f.path}`}
+                    aria-label={t("settings.changes.stageFile", { path: f.path })}
                     checked={isStaged(f) && !hasUnstaged(f) ? true : false}
                     ref={(el) => {
                       if (el) el.indeterminate = isStaged(f) && hasUnstaged(f);
                     }}
                     disabled={busy || f.kind === "conflicted"}
-                    onChange={() => void (isStaged(f) && hasUnstaged(f) ? run("Cannot stage", () => api.gitStage(projectId, [f.path], true, worktree)) : toggle(f))}
+                    onChange={() => void (isStaged(f) && hasUnstaged(f) ? run(t("settings.changes.cannotStage"), () => api.gitStage(projectId, [f.path], true, worktree)) : toggle(f))}
                   />
                   <button className="flex min-w-0 flex-1 items-center gap-1.5 text-left" title={f.path} onClick={() => setSelected(f.path)}>
                     <span className="w-3 font-mono text-[10px]" style={{ color: kindColor(f.kind) }}>
@@ -130,7 +132,7 @@ export function ChangesDialog({
                     <span className="truncate text-fg-muted">{f.path}</span>
                   </button>
                   {f.kind !== "untracked" && f.unstaged !== "." && f.kind !== "conflicted" && (
-                    <IconButton label={`Discard changes to ${f.path}`} className="opacity-0 group-hover:opacity-100" onClick={() => setDiscardTarget(f.path)}>
+                    <IconButton label={t("settings.changes.discardFile", { path: f.path })} className="opacity-0 group-hover:opacity-100" onClick={() => setDiscardTarget(f.path)}>
                       <Undo2 />
                     </IconButton>
                   )}
@@ -138,36 +140,36 @@ export function ChangesDialog({
               ))}
             </div>
             <div className="border-t border-border p-2">
-              {conflicted && <div className="mb-1.5 text-[11px] text-danger">Resolve the conflicted files before committing.</div>}
+              {conflicted && <div className="mb-1.5 text-[11px] text-danger">{t("settings.changes.resolveConflicts")}</div>}
               <Textarea
                 rows={3}
                 value={message}
-                placeholder="Commit message"
-                aria-label="Commit message"
+                placeholder={t("settings.changes.messagePlaceholder")}
+                aria-label={t("settings.changes.messagePlaceholder")}
                 className="text-xs"
                 onChange={(e) => setMessage(e.target.value)}
               />
               <Button className="mt-1.5 w-full" size="sm" variant="primary" disabled={!canCommit} onClick={() => setConfirmCommit(true)}>
-                <GitCommitHorizontal /> Commit {staged.length} file{staged.length === 1 ? "" : "s"}…
+                <GitCommitHorizontal /> {t("settings.changes.commitFiles", { n: staged.length })}
               </Button>
             </div>
           </div>
           <div className="min-h-0 overflow-y-auto">
             {!file ? (
-              <div className="py-10 text-center text-xs text-fg-subtle">Select a file to review its changes.</div>
+              <div className="py-10 text-center text-xs text-fg-subtle">{t("settings.changes.selectFile")}</div>
             ) : diff === null ? (
               <div className="flex justify-center py-10"><Spinner /></div>
             ) : (
               <div className="space-y-3">
                 {diff.staged.trim() && (
                   <div>
-                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Staged</div>
+                    <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{t("settings.changes.staged")}</div>
                     <DiffView diff={diff.staged} />
                   </div>
                 )}
                 {(diff.unstaged.trim() || !diff.staged.trim()) && (
                   <div>
-                    {diff.staged.trim() && <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Not staged</div>}
+                    {diff.staged.trim() && <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{t("settings.changes.notStaged")}</div>}
                     <DiffView diff={diff.unstaged} />
                   </div>
                 )}
@@ -179,11 +181,11 @@ export function ChangesDialog({
       <ConfirmDialog
         open={confirmCommit}
         onOpenChange={setConfirmCommit}
-        title={`Commit on ${status?.branch ?? "a detached HEAD"}?`}
-        confirmLabel="Commit"
+        title={t("settings.changes.commitOn", { branch: status?.branch ?? t("settings.changes.detachedHead") })}
+        confirmLabel={t("settings.changes.commit")}
         body={
           <div className="space-y-2 text-xs">
-            <p>Only the staged files are committed. The repository's own hooks run as usual. Nothing is pushed.</p>
+            <p>{t("settings.changes.commitBody")}</p>
             <pre className="selectable max-h-24 overflow-auto whitespace-pre-wrap rounded border border-border bg-bg-subtle p-2">{message.trim()}</pre>
             <ul className="max-h-32 overflow-auto font-mono text-[11px] text-fg-muted">
               {staged.map((f) => <li key={f.path}>{f.path}</li>)}
@@ -191,10 +193,10 @@ export function ChangesDialog({
           </div>
         }
         onConfirm={() =>
-          run("Commit failed", async () => {
+          run(t("settings.changes.commitFailed"), async () => {
             const hash = await api.gitCommit(projectId, message, worktree);
             setMessage("");
-            toast({ kind: "success", title: "Committed", body: hash.slice(0, 12) });
+            toast({ kind: "success", title: t("settings.changes.committed"), body: hash.slice(0, 12) });
             onCommitted?.();
           })
         }
@@ -202,11 +204,11 @@ export function ChangesDialog({
       <ConfirmDialog
         open={discardTarget !== null}
         onOpenChange={(o) => !o && setDiscardTarget(null)}
-        title="Discard these changes?"
+        title={t("settings.changes.discardTitle")}
         danger
-        confirmLabel="Discard"
-        body={<>The unstaged changes to <b className="font-mono">{discardTarget}</b> will be lost. Staged changes are kept.</>}
-        onConfirm={() => run("Cannot discard", () => api.gitDiscard(projectId, discardTarget!, worktree))}
+        confirmLabel={t("settings.changes.discard")}
+        body={<>{t("settings.changes.discardBodyBefore")} <b className="font-mono">{discardTarget}</b> {t("settings.changes.discardBodyAfter")}</>}
+        onConfirm={() => run(t("settings.changes.cannotDiscard"), () => api.gitDiscard(projectId, discardTarget!, worktree))}
       />
     </Dialog>
   );

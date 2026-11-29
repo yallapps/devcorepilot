@@ -165,6 +165,7 @@ pub async fn settings_get(
 
 #[tauri::command]
 pub async fn setting_set(
+    app: AppHandle,
     state: State<'_, Arc<AppState>>,
     key: String,
     value: serde_json::Value,
@@ -180,7 +181,14 @@ pub async fn setting_set(
     if serde_json::to_string(&value)?.len() > 64 * 1024 {
         return Err(AppError::Validation("setting value too large".into()));
     }
-    state.db.with(|c| repo::setting_set(c, &key, &value))
+    state.db.with(|c| repo::setting_set(c, &key, &value))?;
+    if key == crate::i18n::RESOLVED_SETTING {
+        crate::retitle_tray(
+            &app,
+            crate::i18n::Lang::parse(value.as_str().unwrap_or("en")),
+        );
+    }
+    Ok(())
 }
 
 // ───────────── Providers ─────────────

@@ -2,6 +2,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useState } from "react";
 import { api, errorMessage, isTauri } from "../lib/api";
 import type { CodexHooksStatus } from "../lib/types";
+import { useT } from "../i18n";
 import { useApp } from "../stores/app";
 import { Button, ConfirmDialog } from "./ui";
 
@@ -20,87 +21,85 @@ export function useCodexHooks(enabled = true) {
  * user to trust them in Codex itself (`/hooks`). DevCorePilot never trusts them for the user.
  */
 export function CodexHooksSetting() {
+  const t = useT();
   const { toast } = useApp();
   const [status, setStatus] = useCodexHooks();
   const [confirm, setConfirm] = useState<"install" | "uninstall" | null>(null);
 
   const state = !status
-    ? "Unknown"
+    ? t("settings.codexHooks.unknown")
     : status.unreadable
-      ? "hooks.json is not valid JSON — DevCorePilot leaves it alone"
+      ? t("settings.codexHooks.unreadable")
       : status.installed
-        ? "Installed"
+        ? t("settings.codexHooks.installed")
         : status.outdated
-          ? "Installed for another DevCorePilot location — reinstall"
-          : "Not installed";
+          ? t("settings.codexHooks.outdated")
+          : t("settings.codexHooks.notInstalled");
 
   return (
     <div className="rounded-md border border-border p-3 text-xs">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] text-fg">Codex hooks (optional)</div>
+          <div className="text-[13px] text-fg">{t("settings.codexHooks.title")}</div>
           <div className="mt-0.5 text-fg-subtle">
-            Measured “needs approval” and “working” states, the session id from the start, and turn-end delivery of queued prompts for Codex.
+            {t("settings.codexHooks.description")}
           </div>
           <div className="mt-1 text-fg-muted" role="status">
             {state}
-            {status && status.otherHooks > 0 && ` · ${status.otherHooks} other hook${status.otherHooks === 1 ? "" : "s"} in the file, kept as they are`}
+            {status && status.otherHooks > 0 && t("settings.codexHooks.others", { n: status.otherHooks })}
           </div>
         </div>
         <div className="flex shrink-0 gap-2">
           {status && (status.installed || status.outdated) && (
-            <Button size="sm" variant="ghost" onClick={() => setConfirm("uninstall")}>Remove</Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirm("uninstall")}>{t("settings.codexHooks.remove")}</Button>
           )}
           <Button size="sm" variant="secondary" disabled={!status || status.unreadable || status.installed} onClick={() => setConfirm("install")}>
-            {status?.outdated ? "Reinstall…" : "Install…"}
+            {status?.outdated ? t("settings.codexHooks.reinstall") : t("settings.codexHooks.install")}
           </Button>
         </div>
       </div>
       {status && (status.installed || status.outdated) && (
         <div className="mt-2 rounded border border-border bg-bg-subtle p-2 text-fg-muted">
-          Codex runs these hooks only after <b className="text-fg">you</b> trust them: in a Codex session type <code>/hooks</code>, review the
-          DevCorePilot entries and trust them. Until then Codex skips them and its statuses stay estimated.{" "}
-          <button className="text-accent hover:underline" onClick={() => void revealItemInDir(status.path)}>Show hooks.json</button>
+          {t("settings.codexHooks.trustBefore")} <b className="text-fg">{t("settings.codexHooks.trustYou")}</b> {t("settings.codexHooks.trustMid")} <code>/hooks</code>{t("settings.codexHooks.trustAfter")}{" "}
+          <button className="text-accent hover:underline" onClick={() => void revealItemInDir(status.path)}>{t("settings.codexHooks.showFile")}</button>
         </div>
       )}
       <ConfirmDialog
         open={confirm === "install"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title="Install DevCorePilot's Codex hooks?"
-        confirmLabel="Install"
+        title={t("settings.codexHooks.installTitle")}
+        confirmLabel={t("settings.codexHooks.installLabel")}
         body={
           <div className="space-y-2">
             <p>
-              DevCorePilot adds four hooks (SessionStart, UserPromptSubmit, PermissionRequest, Stop) to <code className="break-all">{status?.path}</code>. Your other hooks are kept and a
-              backup of the file is saved next to it.
+              {t("settings.codexHooks.installBody1Before")} <code className="break-all">{status?.path}</code>{t("settings.codexHooks.installBody1After")}
             </p>
             <p>
-              The hooks call DevCorePilot, which only reads the events of sessions it launched: for any other Codex session they do nothing. They never
-              answer an approval request.
+              {t("settings.codexHooks.installBody2")}
             </p>
-            <p>Codex will list them in <code>/hooks</code>: they run only after you trust them there. DevCorePilot does not trust them for you.</p>
+            <p>{t("settings.codexHooks.installBody3Before")} <code>/hooks</code>{t("settings.codexHooks.installBody3After")}</p>
           </div>
         }
         onConfirm={async () => {
           try {
             setStatus(await api.codexHooksInstall());
-            toast({ kind: "success", title: "Codex hooks installed", body: "Trust them in Codex with /hooks to activate them." });
+            toast({ kind: "success", title: t("settings.codexHooks.installedToast"), body: t("settings.codexHooks.installedToastBody") });
           } catch (e) {
-            toast({ kind: "error", title: "Codex hooks not installed", body: errorMessage(e) });
+            toast({ kind: "error", title: t("settings.codexHooks.installFailed"), body: errorMessage(e) });
           }
         }}
       />
       <ConfirmDialog
         open={confirm === "uninstall"}
         onOpenChange={(o) => !o && setConfirm(null)}
-        title="Remove DevCorePilot's Codex hooks?"
-        confirmLabel="Remove"
-        body="Only DevCorePilot's entries are removed from hooks.json (a backup is saved). Codex statuses go back to estimated."
+        title={t("settings.codexHooks.removeTitle")}
+        confirmLabel={t("settings.codexHooks.remove")}
+        body={t("settings.codexHooks.removeBody")}
         onConfirm={async () => {
           try {
             setStatus(await api.codexHooksUninstall());
           } catch (e) {
-            toast({ kind: "error", title: "Codex hooks not removed", body: errorMessage(e) });
+            toast({ kind: "error", title: t("settings.codexHooks.removeFailed"), body: errorMessage(e) });
           }
         }}
       />

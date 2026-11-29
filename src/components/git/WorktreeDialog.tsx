@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, FileDiff, GitMerge, Trash2 } from "lucide-
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { MergeInfo, MergeOutcome } from "../../lib/types";
+import { useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, ConfirmDialog, Dialog, Spinner } from "../ui";
 import { ChangesDialog } from "./ChangesDialog";
@@ -22,6 +23,7 @@ export function WorktreeDialog({
   sessionLive: boolean;
   onClose: () => void;
 }) {
+  const t = useT();
   const { toast } = useApp();
   const [info, setInfo] = useState<MergeInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +47,10 @@ export function WorktreeDialog({
 
   const merged = outcome?.result === "merged";
   return (
-    <Dialog open onOpenChange={(o) => !o && onClose()} title="Worktree" description={worktree} width="max-w-3xl">
+    <Dialog open onOpenChange={(o) => !o && onClose()} title={t("settings.worktree.title")} description={worktree} width="max-w-3xl">
       {error && <div className="mb-2 text-xs text-danger">{error}</div>}
       {removed ? (
-        <div className="py-6 text-center text-sm text-fg-muted">Worktree removed.</div>
+        <div className="py-6 text-center text-sm text-fg-muted">{t("settings.worktree.removed")}</div>
       ) : !info && !error ? (
         <div className="flex justify-center py-10"><Spinner /></div>
       ) : info ? (
@@ -58,22 +60,22 @@ export function WorktreeDialog({
             <span className="text-fg-subtle">→</span>
             <span className="rounded border border-border px-1.5 py-0.5 font-mono">{info.base}</span>
             <span className={merged ? "hidden" : "text-fg-subtle"}>
-              {info.ahead} commit{info.ahead === 1 ? "" : "s"} to merge{info.behind > 0 ? ` · ${info.base} has ${info.behind} newer` : ""}
+              {t("settings.worktree.toMerge", { n: info.ahead })}{info.behind > 0 ? t("settings.worktree.behind", { base: info.base, n: info.behind }) : ""}
             </span>
           </div>
 
           {outcome?.result === "merged" && (
             <div className="flex items-start gap-2 rounded-md border border-success/40 bg-success/10 p-2.5" role="status">
               <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" />
-              <span>Merged into {info.base} ({outcome.hash.slice(0, 12)}) in {info.mainPath}. Nothing was pushed.</span>
+              <span>{t("settings.worktree.merged", { base: info.base, hash: outcome.hash.slice(0, 12), path: info.mainPath })}</span>
             </div>
           )}
           {outcome?.result === "conflict" && (
             <div className="rounded-md border border-danger/40 bg-danger/10 p-2.5" role="alert">
-              <div className="mb-1 font-medium text-fg">Conflicts — the merge was cancelled, {info.base} is unchanged.</div>
+              <div className="mb-1 font-medium text-fg">{t("settings.worktree.conflicts", { base: info.base })}</div>
               <ul className="mb-1 font-mono text-[11px]">{outcome.files.map((f) => <li key={f}>{f}</li>)}</ul>
               <div className="text-fg-muted">
-                Resolve them on the branch first (for example ask the agent to merge {info.base} into {info.branch}), then review again.
+                {t("settings.worktree.conflictsHelp", { base: info.base, branch: info.branch })}
               </div>
             </div>
           )}
@@ -86,13 +88,13 @@ export function WorktreeDialog({
           )}
           {info.worktreeUntracked > 0 && (
             <div className="text-fg-muted">
-              {info.worktreeUntracked} untracked file{info.worktreeUntracked === 1 ? "" : "s"} in the worktree: not part of any commit, so not merged.
+              {t("settings.worktree.untracked", { n: info.worktreeUntracked })}
             </div>
           )}
 
           {info.commits.length > 0 && !merged && (
             <div>
-              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Commits</div>
+              <div className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">{t("settings.worktree.commits")}</div>
               <ul className="max-h-40 overflow-y-auto rounded-md border border-border">
                 {info.commits.map((c) => (
                   <li key={c.hash} className="flex gap-2 border-b border-border px-2 py-1 last:border-0">
@@ -109,11 +111,11 @@ export function WorktreeDialog({
 
           <div className="flex flex-wrap gap-2 pt-1">
             <Button size="sm" variant="secondary" onClick={() => setChangesOpen(true)}>
-              <FileDiff /> Review changes
+              <FileDiff /> {t("settings.worktree.reviewChanges")}
             </Button>
             {!merged && (
               <Button size="sm" variant="primary" disabled={info.blockers.length > 0} onClick={() => setConfirmMerge(true)}>
-                <GitMerge /> Merge into {info.base}…
+                <GitMerge /> {t("settings.worktree.mergeInto", { base: info.base })}
               </Button>
             )}
             <Button
@@ -121,10 +123,10 @@ export function WorktreeDialog({
               variant="ghost"
               className="ml-auto"
               disabled={sessionLive}
-              title={sessionLive ? "Stop the session first" : undefined}
+              title={sessionLive ? t("settings.worktree.stopFirst") : undefined}
               onClick={() => setConfirmRemove(true)}
             >
-              <Trash2 /> Remove worktree…
+              <Trash2 /> {t("settings.worktree.removeButton")}
             </Button>
           </div>
         </div>
@@ -137,21 +139,20 @@ export function WorktreeDialog({
         <ConfirmDialog
           open={confirmMerge}
           onOpenChange={setConfirmMerge}
-          title={`Merge ${info.branch} into ${info.base}?`}
-          confirmLabel="Merge"
+          title={t("settings.worktree.mergeTitle", { branch: info.branch, base: info.base })}
+          confirmLabel={t("settings.worktree.mergeLabel")}
           body={
             <>
-              Runs <code>git merge --no-ff {info.branch}</code> in <b>{info.mainPath}</b> ({info.ahead} commit{info.ahead === 1 ? "" : "s"}). If git reports a
-              conflict the merge is cancelled and {info.base} stays as it is. Nothing is pushed.
+              {t("settings.worktree.mergeRuns")} <code>git merge --no-ff {info.branch}</code> {t("settings.worktree.mergeIn")} <b>{info.mainPath}</b> {t("settings.worktree.mergeCommits", { n: info.ahead, base: info.base })}
             </>
           }
           onConfirm={async () => {
             try {
               const o = await api.gitMerge(projectId, worktree, info.branch, info.base);
               setOutcome(o);
-              if (o.result === "merged") toast({ kind: "success", title: `Merged into ${info.base}` });
+              if (o.result === "merged") toast({ kind: "success", title: t("settings.worktree.mergedToast", { base: info.base }) });
             } catch (e) {
-              toast({ kind: "error", title: "Merge not done", body: errorMessage(e) });
+              toast({ kind: "error", title: t("settings.worktree.mergeFailed"), body: errorMessage(e) });
             }
             load();
           }}
@@ -160,16 +161,16 @@ export function WorktreeDialog({
       <ConfirmDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
-        title="Remove this worktree?"
+        title={t("settings.worktree.removeTitle")}
         danger
-        confirmLabel="Remove"
+        confirmLabel={t("settings.worktree.removeLabel")}
         body={
           <div className="space-y-2">
-            <p>The folder {worktree} is removed. Git refuses if it still has changes; nothing is forced.</p>
+            <p>{t("settings.worktree.removeBody", { path: worktree })}</p>
             {info && (
               <label className="flex items-center gap-2">
                 <input type="checkbox" checked={deleteBranch} onChange={(e) => setDeleteBranch(e.target.checked)} />
-                Also delete the branch {info.branch} (git refuses if it is not merged)
+                {t("settings.worktree.alsoDelete", { branch: info.branch })}
               </label>
             )}
           </div>
@@ -179,12 +180,12 @@ export function WorktreeDialog({
             const r = await api.gitWorktreeRemove(projectId, worktree, deleteBranch);
             setRemoved(true);
             if (deleteBranch && !r.branchDeleted) {
-              toast({ kind: "info", title: "Worktree removed, branch kept", body: r.branchMessage ?? undefined });
+              toast({ kind: "info", title: t("settings.worktree.removedKept"), body: r.branchMessage ?? undefined });
             } else {
-              toast({ kind: "success", title: r.branchDeleted ? "Worktree and branch removed" : "Worktree removed" });
+              toast({ kind: "success", title: r.branchDeleted ? t("settings.worktree.removedBoth") : t("settings.worktree.removedToast") });
             }
           } catch (e) {
-            toast({ kind: "error", title: "Worktree not removed", body: errorMessage(e) });
+            toast({ kind: "error", title: t("settings.worktree.removeFailed"), body: errorMessage(e) });
           }
         }}
       />

@@ -1007,8 +1007,8 @@ impl SessionManager {
                         .unwrap_or_default();
                     self.sink.notify(
                         NotificationKind::NeedsInput,
-                        "Usage ceiling reached",
-                        &format!("{pct:.0}% of a usage window used. Queued prompts are paused until {at}."),
+                        crate::i18n::ceiling_title(crate::i18n::lang(&self.db)),
+                        &crate::i18n::ceiling_body(crate::i18n::lang(&self.db), pct, &at),
                     );
                 }
             }
@@ -1076,25 +1076,26 @@ impl SessionManager {
         if let Some(n) = sig.notify.filter(|_| notify) {
             let display = providers::provider(run.provider).info().display_name;
             let title = format!("{display} · {}", run.name);
+            let lang = crate::i18n::lang(&self.db);
             let (kind, body) = match n {
                 NotifyKind::NeedsInput => (
                     NotificationKind::NeedsInput,
                     sig.message
                         .clone()
-                        .unwrap_or_else(|| "The agent needs your input".into()),
+                        .unwrap_or_else(|| crate::i18n::needs_input(lang).into()),
                 ),
                 NotifyKind::TurnComplete => (
                     NotificationKind::TurnComplete,
                     sig.message
                         .as_deref()
                         .map(|m| repo::truncate(m, 180))
-                        .unwrap_or_else(|| "Task complete".into()),
+                        .unwrap_or_else(|| crate::i18n::task_complete(lang).into()),
                 ),
                 NotifyKind::TurnFailed => (
                     NotificationKind::TurnFailed,
                     sig.message
                         .clone()
-                        .unwrap_or_else(|| "The turn failed".into()),
+                        .unwrap_or_else(|| crate::i18n::turn_failed(lang).into()),
                 ),
             };
             self.sink.notify_session(kind, id, &title, &body);
@@ -1168,14 +1169,14 @@ impl SessionManager {
                 NotificationKind::SessionFailed,
                 id,
                 &title,
-                &format!("The process exited with code {}", code.unwrap_or(-1)),
+                &crate::i18n::exited_with_code(crate::i18n::lang(&self.db), code.unwrap_or(-1)),
             );
         } else if !stopped_by_user {
             self.sink.notify_session(
                 NotificationKind::SessionFinished,
                 id,
                 &title,
-                "Session ended",
+                crate::i18n::session_ended(crate::i18n::lang(&self.db)),
             );
         }
     }

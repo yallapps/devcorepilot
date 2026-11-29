@@ -2,6 +2,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2, X } from "lucide-react";
 import { Dialog as RDialog, DropdownMenu as RMenu, Switch as RSwitch, Tooltip as RTooltip } from "radix-ui";
 import * as React from "react";
+import { useT } from "../i18n";
 import { cn } from "../lib/utils";
 
 // ── Button ─────────────────────────────────────────────────────────
@@ -207,6 +208,7 @@ export function Dialog({
   footer?: React.ReactNode;
   width?: string;
 }) {
+  const t = useT();
   return (
     <RDialog.Root open={open} onOpenChange={onOpenChange}>
       <RDialog.Portal>
@@ -227,7 +229,7 @@ export function Dialog({
               )}
             </div>
             <RDialog.Close asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Close">
+              <Button variant="ghost" size="icon-sm" aria-label={t("common.close")}>
                 <X />
               </Button>
             </RDialog.Close>
@@ -246,7 +248,7 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   body,
-  confirmLabel = "Confirm",
+  confirmLabel,
   danger,
   onConfirm,
 }: {
@@ -258,6 +260,7 @@ export function ConfirmDialog({
   danger?: boolean;
   onConfirm: () => void | Promise<void>;
 }) {
+  const t = useT();
   const [busy, setBusy] = React.useState(false);
   return (
     <Dialog
@@ -268,7 +271,7 @@ export function ConfirmDialog({
       footer={
         <>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("common.cancel")}
           </Button>
           <Button
             variant={danger ? "danger" : "primary"}
@@ -283,7 +286,7 @@ export function ConfirmDialog({
               }
             }}
           >
-            {confirmLabel}
+            {confirmLabel ?? t("common.confirm")}
           </Button>
         </>
       }
