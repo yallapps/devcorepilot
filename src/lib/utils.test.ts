@@ -20,6 +20,9 @@ const base: Session = {
   startedAt: null,
   endedAt: "2026-11-28T10:05:00.000Z",
   lastActivityAt: null,
+  groupId: null,
+  pinned: false,
+  color: null,
   live: false,
 };
 

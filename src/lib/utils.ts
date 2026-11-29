@@ -1,10 +1,22 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { ProviderId, Session, SessionStatus } from "./types";
+import type { ProviderId, Session, SessionColor, SessionStatus } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
+
+/** Session / group colors (readable on dark and light themes). */
+export const SESSION_COLORS: Record<SessionColor, string> = {
+  red: "#ef4444",
+  orange: "#f97316",
+  amber: "#f59e0b",
+  green: "#22c55e",
+  teal: "#14b8a6",
+  blue: "#3b82f6",
+  violet: "#8b5cf6",
+  pink: "#ec4899",
+};
 
 export function relativeTime(iso: string | null | undefined, now = Date.now()): string {
   if (!iso) return "—";

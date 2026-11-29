@@ -198,6 +198,9 @@ pub struct AgentSignal {
     /// New state; always `measured` because it comes from a documented event.
     pub state: Option<SessionState>,
     pub message: Option<String>,
+    /// The user's prompt for this turn (documented hook fields), kept in the activity log and
+    /// the full-text index, never shown as the agent's message.
+    pub prompt: Option<String>,
     pub notify: Option<NotifyKind>,
 }
 

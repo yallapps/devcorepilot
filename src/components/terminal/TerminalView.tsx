@@ -116,6 +116,11 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
         setSearchOpen(true);
         return false;
       }
+      // Ctrl+K stays with the agent (kill line); Ctrl+Shift+K opens the command palette.
+      if (mod && e.shiftKey && key === "k") {
+        window.dispatchEvent(new Event("dcp:open-palette"));
+        return false;
+      }
       return true;
     });
 

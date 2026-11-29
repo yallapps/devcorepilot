@@ -131,6 +131,9 @@ pub struct SessionRecord {
     pub started_at: Option<String>,
     pub ended_at: Option<String>,
     pub last_activity_at: Option<String>,
+    pub group_id: Option<String>,
+    pub pinned: bool,
+    pub color: Option<String>,
 }
 
 fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
@@ -152,6 +155,9 @@ fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
         started_at: r.get("started_at")?,
         ended_at: r.get("ended_at")?,
         last_activity_at: r.get("last_activity_at")?,
+        group_id: r.get("group_id")?,
+        pinned: r.get::<_, i64>("pinned")? != 0,
+        color: r.get("color")?,
     })
 }
 

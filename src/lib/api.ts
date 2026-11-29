@@ -17,6 +17,13 @@ import type {
   Session,
   SessionEvent,
   SessionFilter,
+  BroadcastResult,
+  EditorInfo,
+  ScheduledPrompt,
+  SearchHit,
+  SessionColor,
+  SessionGroup,
+  SessionTemplate,
   ExternalSession,
   ProviderId,
   AiMemory,
@@ -125,6 +132,31 @@ export const api = {
   usageSummary: (days: number) => call<UsageSummary>("usage_summary", { days }),
   usageReport: (days: number) => call<UsageReport>("usage_report", { days }),
   usageQuota: () => call<QuotaView>("usage_quota"),
+
+  // organization
+  groupsList: () => call<SessionGroup[]>("groups_list"),
+  groupCreate: (name: string, parentId?: string | null, color?: SessionColor | null) =>
+    call<SessionGroup>("group_create", { name, parentId: parentId ?? null, color: color ?? null }),
+  groupUpdate: (id: string, patch: { name?: string; parentId?: string | null; color?: SessionColor | null }) =>
+    call<SessionGroup>("group_update", { id, patch }),
+  groupDelete: (id: string) => call<void>("group_delete", { id }),
+  sessionSetGroup: (id: string, groupId: string | null) => call<Session>("session_set_group", { id, groupId }),
+  sessionSetPinned: (id: string, pinned: boolean) => call<Session>("session_set_pinned", { id, pinned }),
+  sessionSetColor: (id: string, color: SessionColor | null) => call<Session>("session_set_color", { id, color }),
+  templatesList: () => call<SessionTemplate[]>("templates_list"),
+  templateSave: (template: Omit<SessionTemplate, "id"> & { id?: string }) => call<SessionTemplate>("template_save", { template: { id: "", ...template } }),
+  templateDelete: (id: string) => call<void>("template_delete", { id }),
+  scheduleCreate: (sessionId: string, body: string, runAt: string, repeat: ScheduledPrompt["repeat"]) =>
+    call<ScheduledPrompt>("schedule_create", { sessionId, body, runAt, repeat }),
+  scheduleList: (sessionId?: string) => call<ScheduledPrompt[]>("schedule_list", { sessionId }),
+  scheduleCancel: (id: string) => call<void>("schedule_cancel", { id }),
+  globalSearch: (query: string, limit?: number) => call<SearchHit[]>("global_search", { query, limit }),
+  sessionExportMarkdown: (id: string) => call<string>("session_export_markdown", { id }),
+  sessionExportFile: (id: string, path: string) => call<void>("session_export_file", { id, path }),
+  editorsList: () => call<EditorInfo[]>("editors_list"),
+  openInEditor: (editor: EditorInfo["id"], path: string) => call<void>("open_in_editor", { editor, path }),
+  /** Adds the prompt to each session's queue (never typed into a terminal unattended). */
+  broadcastPrompt: (sessionIds: string[], text: string) => call<BroadcastResult[]>("broadcast_prompt", { sessionIds, text }),
 
   // sessions started outside DevCorePilot
   externalSessionsList: (limit?: number) => call<{ sessions: ExternalSession[]; warnings: string[] }>("external_sessions_list", { limit }),

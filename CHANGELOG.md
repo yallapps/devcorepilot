@@ -2,7 +2,19 @@
 
 ## Unreleased — branch `feat/competitive-parity`
 
+### Safety fix
+- **Nothing is typed into an agent's terminal unattended anymore.** A live test showed that, right after a turn,
+  Claude Code can display its own menu with no documented event; an auto-sent prompt's Enter confirmed its default
+  choice. Queue auto-send is removed; broadcast and scheduled prompts are added to the session queue; queued prompts
+  are typed only when you click **Type next now**. Turn-end delivery through the documented Stop hook is planned.
+
 ### Added
+- **Organization.** Groups and sub-groups (rename, nest, delete without losing sessions), pinning (shown first),
+  colors, session templates (save from a session, start from one in New session), **Ctrl/⌘+K** command palette
+  (actions, sessions, full-text search in conversations — prompts and agent replies from documented events — and in
+  memory; Ctrl+Shift+K inside a terminal), export to Markdown and a printable view (Save as PDF), open a session folder
+  in VS Code / Cursor / Windsurf / Zed when installed, queue a prompt in several sessions, scheduled prompts (once,
+  daily, weekdays) that land in the queue with a notification.
 - **Notifications.** Clicking a notification brings DevCorePilot back and opens the session it is about; optional
   system sound; per-session mute (bell in the panel header and in the session menu); notifications arriving within
   2 seconds are grouped into one summary that opens the session waiting for input first.
@@ -44,12 +56,16 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-014 to TD-020 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-022 added. Migration 4: groups, pins,
+  colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 70 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications),
-  26 frontend tests,
+- 76 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler),
+  29 frontend tests,
   clippy and rustfmt clean.
+- Organization: live via the real UI — groups and sub-groups, color and pin shown, Ctrl+K found a word from a real
+  prompt, export written to a file, template saved; broadcast now only queues (verified: nothing typed).
 - Notifications: live toasts read back from the Windows notification history (session title, sound enabled), a muted
   session finishing a turn produced none, the click event opens the session in the UI. The OS banner click itself is
   not live-verified (banners did not show on the test machine).

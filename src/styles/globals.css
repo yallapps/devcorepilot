@@ -140,3 +140,24 @@ code {
 .animate-pulse-dot {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
+
+/* Session export: only the export content is printed (Print → "Save as PDF"). */
+@media print {
+  body.printing * {
+    visibility: hidden !important;
+  }
+  body.printing .print-area,
+  body.printing .print-area * {
+    visibility: visible !important;
+  }
+  body.printing .print-area {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+}

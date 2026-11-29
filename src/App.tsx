@@ -3,7 +3,9 @@ import { AlertOctagon, CheckCircle2, Info, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { RightPanel } from "./components/layout/RightPanel";
 import { Sidebar } from "./components/layout/Sidebar";
+import { CommandPalette } from "./components/CommandPalette";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
+import { BroadcastDialog } from "./components/sessions/OrganizeDialogs";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
 import { api, isTauri, onOpenSession, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
@@ -113,6 +115,22 @@ function QuitDialog() {
   );
 }
 
+function Palette() {
+  const [open, setOpen] = useState(false);
+  const [broadcast, setBroadcast] = useState(false);
+  useEffect(() => {
+    const on = () => setOpen(true);
+    window.addEventListener("dcp:open-palette", on);
+    return () => window.removeEventListener("dcp:open-palette", on);
+  }, []);
+  return (
+    <>
+      <CommandPalette open={open} onClose={() => setOpen(false)} onBroadcast={() => setBroadcast(true)} />
+      <BroadcastDialog open={broadcast} onOpenChange={setBroadcast} />
+    </>
+  );
+}
+
 function useShortcuts() {
   const { openNewSession, toggleSidebar, toggleRightPanel, setLayout, navigate } = useApp();
   useEffect(() => {
@@ -120,6 +138,13 @@ function useShortcuts() {
       const mod = e.ctrlKey || e.metaKey;
       if (!mod || e.shiftKey || e.altKey) return;
       const k = e.key.toLowerCase();
+      // Ctrl+K belongs to the terminal (kill line) when it has focus; Ctrl+Shift+K works there.
+      if (k === "k") {
+        if ((e.target as HTMLElement | null)?.closest?.(".xterm")) return;
+        e.preventDefault();
+        window.dispatchEvent(new Event("dcp:open-palette"));
+        return;
+      }
       const map: Record<string, () => void> = {
         n: () => openNewSession(),
         b: toggleSidebar,
@@ -219,6 +244,7 @@ export default function App() {
       </div>
       <NewSessionDialog />
       <QuitDialog />
+      <Palette />
       <Toaster />
     </TooltipProvider>
   );

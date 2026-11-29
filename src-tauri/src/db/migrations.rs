@@ -5,7 +5,7 @@
 //! - Every migration runs inside a transaction together with its version bump.
 //! - A backup (`VACUUM INTO`) is taken before applying pending migrations on an existing database.
 
-pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3)];
+pub const MIGRATIONS: &[(i64, &str)] = &[(1, V1), (2, V2), (3, V3), (4, V4)];
 
 const V1: &str = r#"
 CREATE TABLE projects (
@@ -171,4 +171,71 @@ CREATE INDEX idx_ai_memories_cwd ON ai_memories(cwd, updated_at DESC);
 CREATE VIRTUAL TABLE ai_memories_fts USING fts5(
     memory_id UNINDEXED, title, body, tokenize = 'unicode61 remove_diacritics 2'
 );
+"#;
+
+/// Organization (Lot A.4): groups and sub-groups, pinning, colors, session templates, scheduled
+/// prompts, and a full-text index over sessions fed by triggers from data DevCorePilot already
+/// records (names, folders, prompts and agent replies from documented hook events).
+const V4: &str = r#"
+CREATE TABLE session_groups (
+    id          TEXT PRIMARY KEY,
+    name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 100),
+    parent_id   TEXT REFERENCES session_groups(id) ON DELETE CASCADE,
+    color       TEXT,
+    sort_order  INTEGER NOT NULL DEFAULT 0,
+    created_at  TEXT NOT NULL
+);
+ALTER TABLE sessions ADD COLUMN group_id TEXT REFERENCES session_groups(id) ON DELETE SET NULL;
+ALTER TABLE sessions ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0 CHECK (pinned IN (0,1));
+ALTER TABLE sessions ADD COLUMN color TEXT;
+
+CREATE TABLE session_templates (
+    id              TEXT PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE CHECK (length(name) BETWEEN 1 AND 100),
+    provider        TEXT NOT NULL,
+    project_id      TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    session_name    TEXT,
+    initial_prompt  TEXT,
+    group_id        TEXT REFERENCES session_groups(id) ON DELETE SET NULL,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE scheduled_prompts (
+    id           TEXT PRIMARY KEY,
+    session_id   TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    body         TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 20000),
+    next_run_at  TEXT NOT NULL,
+    repeat       TEXT NOT NULL CHECK (repeat IN ('once','daily','weekdays')),
+    status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','sent','missed','cancelled')),
+    last_run_at  TEXT,
+    last_result  TEXT,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX idx_scheduled_due ON scheduled_prompts(status, next_run_at);
+
+CREATE VIRTUAL TABLE session_fts USING fts5(
+    session_id UNINDEXED, kind UNINDEXED, text, tokenize = 'unicode61 remove_diacritics 2'
+);
+CREATE TRIGGER session_fts_ins AFTER INSERT ON sessions BEGIN
+    INSERT INTO session_fts (session_id, kind, text) VALUES (NEW.id, 'meta', NEW.name || ' ' || NEW.cwd);
+END;
+CREATE TRIGGER session_fts_upd AFTER UPDATE OF name, cwd ON sessions BEGIN
+    DELETE FROM session_fts WHERE session_id = NEW.id AND kind = 'meta';
+    INSERT INTO session_fts (session_id, kind, text) VALUES (NEW.id, 'meta', NEW.name || ' ' || NEW.cwd);
+END;
+CREATE TRIGGER session_fts_del AFTER DELETE ON sessions BEGIN
+    DELETE FROM session_fts WHERE session_id = OLD.id;
+END;
+CREATE TRIGGER session_fts_event AFTER INSERT ON session_events
+WHEN NEW.detail IS NOT NULL AND NEW.kind IN
+    ('agent:UserPromptSubmit','agent:Stop','agent:agent-turn-complete','queue_prompt_sent','memory_summary_saved')
+BEGIN
+    INSERT INTO session_fts (session_id, kind, text) VALUES (NEW.session_id, NEW.kind, NEW.detail);
+END;
+INSERT INTO session_fts (session_id, kind, text) SELECT id, 'meta', name || ' ' || cwd FROM sessions;
+INSERT INTO session_fts (session_id, kind, text)
+    SELECT session_id, kind, detail FROM session_events
+    WHERE detail IS NOT NULL AND kind IN
+        ('agent:UserPromptSubmit','agent:Stop','agent:agent-turn-complete','queue_prompt_sent','memory_summary_saved');
 "#;

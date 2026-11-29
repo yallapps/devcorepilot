@@ -286,7 +286,10 @@ export const useApp = create<AppStore>((set, get) => ({
   dismissToast: (id) => set({ toasts: get().toasts.filter((t) => t.id !== id) }),
 }));
 
+/** Pinned sessions first, then most recently active. */
 export const selectSessionsSorted = (sessions: Record<string, Session>) =>
   Object.values(sessions).sort(
-    (a, b) => (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
+    (a, b) =>
+      Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+      (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
   );

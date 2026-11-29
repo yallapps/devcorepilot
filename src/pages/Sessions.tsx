@@ -1,11 +1,12 @@
-import { Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronRight, Pencil, Plus, Search, Send, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ExternalSessions } from "../components/sessions/ExternalSessions";
 import { SessionRow } from "../components/sessions/SessionCard";
-import { Button, Card, EmptyState, Input, PageHeader, Select } from "../components/ui";
-import { api } from "../lib/api";
-import type { ProviderId, Session, SessionStatus } from "../lib/types";
-import { providerMeta } from "../lib/utils";
+import { BroadcastDialog, flattenGroups } from "../components/sessions/OrganizeDialogs";
+import { Button, Card, Dialog, EmptyState, IconButton, Input, PageHeader, Select } from "../components/ui";
+import { api, errorMessage } from "../lib/api";
+import type { ProviderId, Session, SessionGroup, SessionStatus } from "../lib/types";
+import { providerMeta, SESSION_COLORS } from "../lib/utils";
 import { useApp } from "../stores/app";
 
 type StatusFilter = "all" | "live" | "needs_input" | "resumable" | "failed" | "archived";
@@ -50,7 +51,13 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
         default: return !s.archived;
       }
     })
-    .sort((a, b) => (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt));
+    .sort(
+      (a, b) =>
+        Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+        (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt),
+    );
+  const [byGroup, setByGroup] = useState(false);
+  const [broadcast, setBroadcast] = useState(false);
 
   return (
     <div className="flex h-full flex-col">
@@ -91,17 +98,124 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
           <option value="failed">Failed</option>
           <option value="archived">Archived</option>
         </Select>
+        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
+          <input type="checkbox" checked={byGroup} onChange={(e) => setByGroup(e.target.checked)} aria-label="Group by group" /> By group
+        </label>
+        <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setBroadcast(true)} disabled={!Object.values(sessions).some((s) => s.live)}>
+          <Send /> Queue in several…
+        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-4">
-        <Card className="overflow-hidden">
-          {list.length === 0 ? (
+        {list.length === 0 ? (
+          <Card>
             <EmptyState title="No sessions match" body={query ? "Try another search term or filter." : "Sessions you start will appear here, including after restarts."} />
-          ) : (
-            list.map((s) => <SessionRow key={s.id} session={s} showProject={!projectId} />)
-          )}
-        </Card>
+          </Card>
+        ) : byGroup ? (
+          <GroupedSessions sessions={list} showProject={!projectId} />
+        ) : (
+          <Card className="overflow-hidden">
+            {list.map((s) => <SessionRow key={s.id} session={s} showProject={!projectId} />)}
+          </Card>
+        )}
+        <BroadcastDialog open={broadcast} onOpenChange={setBroadcast} />
         {!projectId && <ExternalSessions provider={provider} />}
       </div>
+    </div>
+  );
+}
+
+/** Sessions under their group and sub-groups (collapsible), then the ungrouped ones. */
+function GroupedSessions({ sessions, showProject }: { sessions: Session[]; showProject: boolean }) {
+  const toast = useApp((s) => s.toast);
+  const [groups, setGroups] = useState<SessionGroup[]>([]);
+  const [closed, setClosed] = useState<Set<string>>(new Set());
+  const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
+  const load = () => api.groupsList().then(setGroups, () => {});
+  useEffect(() => void load(), [sessions.length]);
+  const flat = flattenGroups(groups);
+  const known = new Set(groups.map((g) => g.id));
+  const ungrouped = sessions.filter((s) => !s.groupId || !known.has(s.groupId));
+  const hidden = (g: SessionGroup): boolean => {
+    let p = g.parentId;
+    while (p) {
+      if (closed.has(p)) return true;
+      p = groups.find((x) => x.id === p)?.parentId ?? null;
+    }
+    return false;
+  };
+  return (
+    <div className="space-y-3">
+      <Dialog
+        open={renaming != null}
+        onOpenChange={(o) => !o && setRenaming(null)}
+        title="Rename group"
+        footer={
+          <Button
+            variant="primary"
+            disabled={!renaming?.name.trim()}
+            onClick={async () => {
+              if (!renaming) return;
+              await api.groupUpdate(renaming.id, { name: renaming.name }).catch((e) => toast({ kind: "error", title: "Not renamed", body: errorMessage(e) }));
+              setRenaming(null);
+              void load();
+            }}
+          >
+            Rename
+          </Button>
+        }
+      >
+        <Input autoFocus value={renaming?.name ?? ""} maxLength={100} onChange={(e) => setRenaming((r) => (r ? { ...r, name: e.target.value } : r))} aria-label="Group name" />
+      </Dialog>
+      {flat.filter(({ group }) => !hidden(group)).map(({ group, depth }) => {
+        const own = sessions.filter((s) => s.groupId === group.id);
+        const isClosed = closed.has(group.id);
+        return (
+          <div key={group.id} style={{ marginLeft: depth * 16 }}>
+            <div className="group mb-1 flex items-center gap-2 text-[13px] font-medium">
+              <button
+                className="flex items-center gap-1.5"
+                aria-expanded={!isClosed}
+                onClick={() => setClosed((c) => { const n = new Set(c); if (n.has(group.id)) n.delete(group.id); else n.add(group.id); return n; })}
+              >
+                {isClosed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+                {group.color && <span className="size-2 rounded-full" style={{ background: SESSION_COLORS[group.color] }} />}
+                {group.name}
+              </button>
+              <span className="text-[11px] text-fg-subtle">{own.length}</span>
+              <span className="ml-auto flex gap-0.5 opacity-0 group-hover:opacity-100">
+                <IconButton
+                  label="Rename group"
+                  onClick={() => setRenaming({ id: group.id, name: group.name })}
+                >
+                  <Pencil />
+                </IconButton>
+                <IconButton
+                  label="Delete group (its sessions are kept, ungrouped)"
+                  onClick={async () => {
+                    await api.groupDelete(group.id);
+                    void load();
+                  }}
+                >
+                  <Trash2 />
+                </IconButton>
+              </span>
+            </div>
+            {!isClosed && own.length > 0 && (
+              <Card className="overflow-hidden">
+                {own.map((s) => <SessionRow key={s.id} session={s} showProject={showProject} />)}
+              </Card>
+            )}
+          </div>
+        );
+      })}
+      {ungrouped.length > 0 && (
+        <div>
+          <div className="mb-1 text-[13px] font-medium text-fg-muted">No group <span className="text-[11px] text-fg-subtle">{ungrouped.length}</span></div>
+          <Card className="overflow-hidden">
+            {ungrouped.map((s) => <SessionRow key={s.id} session={s} showProject={showProject} />)}
+          </Card>
+        </div>
+      )}
     </div>
   );
 }

@@ -276,7 +276,11 @@ impl AgentProvider for ClaudeCodeAdapter {
         }
         match event.as_str() {
             "SessionStart" => sig.state = Some(SessionState::Ready),
-            "UserPromptSubmit" | "PostToolUse" => sig.state = Some(SessionState::Working),
+            "UserPromptSubmit" => {
+                sig.state = Some(SessionState::Working);
+                sig.prompt = str_field(p, "prompt").map(str::to_string);
+            }
+            "PostToolUse" => sig.state = Some(SessionState::Working),
             "PermissionRequest" => {
                 sig.state = Some(SessionState::WaitingForInput);
                 sig.message =

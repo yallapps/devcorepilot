@@ -22,6 +22,9 @@ const s = (p: Partial<Session>): Session => ({
   startedAt: "2026-11-28T10:00:00Z",
   endedAt: null,
   lastActivityAt: null,
+  groupId: null,
+  pinned: false,
+  color: null,
   live: true,
   ...p,
 });

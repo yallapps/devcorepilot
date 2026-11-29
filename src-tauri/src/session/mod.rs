@@ -669,6 +669,15 @@ impl SessionManager {
     }
 
     /// Submit a prompt only when the agent is measurably ready (TD-012).
+    /// Native notification about a session (for background work like scheduled prompts).
+    pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
+        self.sink
+            .notify_session(NotificationKind::NeedsInput, session_id, title, body);
+    }
+
+    /// Types `text` into the terminal and presses Enter. **Only for an explicit user action**
+    /// (the user can see the screen): a measured Ready state does not prove the agent's input
+    /// box has focus — Claude Code can show its own menus after a turn without any event.
     pub fn submit_prompt(&self, id: &str, text: &str) -> AppResult<()> {
         let run = self.get(id)?;
         let (state, measured) = *run.state.lock();
@@ -921,7 +930,7 @@ impl SessionManager {
                 c,
                 id,
                 &format!("agent:{}", sig.event_name),
-                sig.message.as_deref(),
+                sig.message.as_deref().or(sig.prompt.as_deref()),
             )
         });
         if let Some(state) = sig.state {

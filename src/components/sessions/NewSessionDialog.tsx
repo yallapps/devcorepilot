@@ -2,7 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { MemoryPreview, ProviderId, Worktree } from "../../lib/types";
+import type { MemoryPreview, ProviderId, SessionTemplate, Worktree } from "../../lib/types";
 import { cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
@@ -42,6 +42,23 @@ export function NewSessionDialog() {
   );
   const det = detections[provider];
 
+  // Session templates (folder, agent, name, first prompt, group).
+  const [templates, setTemplates] = useState<SessionTemplate[]>([]);
+  const [templateId, setTemplateId] = useState("");
+  useEffect(() => {
+    setTemplateId("");
+    if (newSessionOpen) api.templatesList().then(setTemplates, () => {});
+  }, [newSessionOpen]);
+  const applyTemplate = (id: string) => {
+    setTemplateId(id);
+    const t = templates.find((x) => x.id === id);
+    if (!t) return;
+    setProvider(t.provider);
+    if (t.projectId && projects.some((p) => p.id === t.projectId)) setProjectId(t.projectId);
+    setName(t.sessionName ?? "");
+    setPrompt(t.initialPrompt ?? "");
+  };
+
   // AI memory offered to this session (only when enabled with consent; Claude Code only).
   const [memory, setMemory] = useState<MemoryPreview | null>(null);
   const [includeMemory, setIncludeMemory] = useState(true);
@@ -78,7 +95,8 @@ export function NewSessionDialog() {
         initialPrompt: prompt.trim() || undefined,
         includeMemory: memory ? includeMemory : undefined,
       });
-      upsertSession(s);
+      const groupId = templates.find((x) => x.id === templateId)?.groupId;
+      upsertSession(groupId ? { ...(await api.sessionSetGroup(s.id, groupId).catch(() => s)), live: true } : s);
       closeNewSession();
       openInWorkspace(s.id);
     } catch (e) {
@@ -107,6 +125,17 @@ export function NewSessionDialog() {
       }
     >
       <div className="space-y-4">
+        {templates.length > 0 && (
+          <div>
+            <Label hint={templateId ? <button className="text-danger hover:underline" onClick={async () => { await api.templateDelete(templateId); setTemplates((t) => t.filter((x) => x.id !== templateId)); setTemplateId(""); }}>Delete template</button> : "optional"}>
+              Start from a template
+            </Label>
+            <Select value={templateId} onChange={(e) => applyTemplate(e.target.value)} aria-label="Template">
+              <option value="">No template</option>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </Select>
+          </div>
+        )}
         <div>
           <Label>Agent</Label>
           <div className="grid grid-cols-2 gap-2">

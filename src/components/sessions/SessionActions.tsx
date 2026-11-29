@@ -4,6 +4,11 @@ import {
   ArrowRightLeft,
   Bell,
   BellOff,
+  CalendarClock,
+  Code2,
+  FileDown,
+  LayoutTemplate,
+  Tags,
   MoreHorizontal,
   Pencil,
   Play,
@@ -13,12 +18,13 @@ import {
   SquareTerminal,
   Trash2,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { Session } from "../../lib/types";
+import type { EditorInfo, Session } from "../../lib/types";
 import { sessionLifecycle } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { HandoffDialog } from "./HandoffDialog";
+import { ExportDialog, OrganizeDialog, ScheduleDialog } from "./OrganizeDialogs";
 import { Button, ConfirmDialog, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
 
 export function useSessionCommands() {
@@ -141,6 +147,9 @@ export function SessionMenu({ session }: { session: Session }) {
   const [handoff, setHandoff] = useState(false);
   const [name, setName] = useState(session.name);
   const [muted, setMuted] = useSessionMute(session.id);
+  const [dialog, setDialog] = useState<null | "organize" | "schedule" | "export">(null);
+  const editors = useEditors();
+  const toast = useApp((s) => s.toast);
 
   return (
     <>
@@ -173,6 +182,46 @@ export function SessionMenu({ session }: { session: Session }) {
             }}
           >
             <Pencil /> Rename
+          </MenuItem>
+          <MenuItem onSelect={() => setDialog("organize")}>
+            <Tags /> Group, color & pin…
+          </MenuItem>
+          {lc === "live" && (
+            <MenuItem onSelect={() => setDialog("schedule")}>
+              <CalendarClock /> Schedule a prompt…
+            </MenuItem>
+          )}
+          <MenuItem onSelect={() => setDialog("export")}>
+            <FileDown /> Export (Markdown / PDF)…
+          </MenuItem>
+          {editors.map((ed) => (
+            <MenuItem
+              key={ed.id}
+              onSelect={() =>
+                void api.openInEditor(ed.id, session.worktreePath ?? session.cwd).catch((e) => toast({ kind: "error", title: `Cannot open ${ed.label}`, body: errorMessage(e) }))
+              }
+            >
+              <Code2 /> Open in {ed.label}
+            </MenuItem>
+          ))}
+          <MenuItem
+            onSelect={async () => {
+              try {
+                const t = await api.templateSave({
+                  name: session.name.slice(0, 100),
+                  provider: session.provider,
+                  projectId: session.projectId,
+                  sessionName: session.name,
+                  initialPrompt: null,
+                  groupId: session.groupId,
+                });
+                toast({ kind: "success", title: "Template saved", body: `“${t.name}” is available in New session.` });
+              } catch (e) {
+                toast({ kind: "error", title: "Template not saved", body: errorMessage(e) });
+              }
+            }}
+          >
+            <LayoutTemplate /> Save as template
           </MenuItem>
           <MenuItem onSelect={() => void setMuted(!muted)}>
             {muted ? <Bell /> : <BellOff />} {muted ? "Unmute notifications" : "Mute notifications"}
@@ -253,6 +302,20 @@ export function SessionMenu({ session }: { session: Session }) {
         <Input autoFocus value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
       </Dialog>
       {handoff && <HandoffDialog session={session} onClose={() => setHandoff(false)} />}
+      {dialog === "organize" && <OrganizeDialog session={session} onClose={() => setDialog(null)} />}
+      {dialog === "schedule" && <ScheduleDialog session={session} onClose={() => setDialog(null)} />}
+      {dialog === "export" && <ExportDialog session={session} onClose={() => setDialog(null)} />}
     </>
   );
+}
+
+let editorsCache: Promise<EditorInfo[]> | null = null;
+/** Editors with a command-line launcher on the PATH (detected once per app run). */
+export function useEditors(): EditorInfo[] {
+  const [list, setList] = useState<EditorInfo[]>([]);
+  useEffect(() => {
+    editorsCache ??= api.editorsList().catch(() => []);
+    void editorsCache.then(setList);
+  }, []);
+  return list;
 }

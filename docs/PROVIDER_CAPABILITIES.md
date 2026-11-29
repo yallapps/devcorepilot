@@ -150,3 +150,10 @@ discovery of sessions started elsewhere; attaching to a Claude background sessio
 | Copy an outside conversation | Claude `--resume <id> --fork-session --session-id <new uuid>` (new id honoured, verified live); Codex `fork <id>` (id discovered like a new session) | Documented — used |
 | Take over a conversation running elsewhere | Background: `claude stop <id>` (documented). Interactive: terminate the PID listed by `claude agents --json` after checking it is still that agent, only after explicit confirmation | Used, guarded |
 | Codex sessions running elsewhere | No documented listing | Unsupported — the UI asks the user to make sure it is closed before resuming |
+
+## Prompt delivery safety (2026-11-29)
+
+| # | Finding | Handling |
+|---|---|---|
+| F12 | Right after a turn (`Stop`), Claude Code 2.1.332 displayed its own menu "Teach auto mode about your environment? 1. Yes / 2. Not now / 3. Don't show again — Enter to confirm" with **no hook and no Notification** (the documented Notification types do not cover tips or onboarding). A prompt auto-sent on the measured Ready state was swallowed by the menu and its Enter confirmed "1. Yes", opening `/auto-mode-setup` (cancelled, nothing applied). | Unattended typing removed everywhere (TD-021). Planned: queued prompts delivered at turn end by the documented Stop hook output `{"decision":"block","reason":…}` (Claude continues without keystrokes; 8-continuation cap, `stop_hook_active` set). |
+| F13 | `UserPromptSubmit` carries the submitted `prompt` (documented). | Recorded in the activity log and the full-text index (never shown as the agent's message). |

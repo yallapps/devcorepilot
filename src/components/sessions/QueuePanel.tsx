@@ -1,15 +1,17 @@
-import { ArrowDown, ArrowUp, Check, ListOrdered, Pause, Pencil, Play, Send, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Keyboard, ListOrdered, Pencil, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../../lib/api";
+import { api, errorMessage, onSessionUpdated } from "../../lib/api";
 import type { QueueItem, Session } from "../../lib/types";
 import { useApp } from "../../stores/app";
-import { Button, IconButton, Switch, Textarea, Tooltip } from "../ui";
+import { Button, IconButton, Textarea, Tooltip } from "../ui";
 
-/** Smart prompt queue. Prompts are only sent when the agent is in a *measured* Ready state. */
+/**
+ * Prompt queue. A queued prompt is typed into the terminal only when the user clicks "Type next
+ * now" (they can see the screen): a measured Ready state does not prove the agent's input box has
+ * focus, since Claude Code can show its own menus after a turn without any documented event.
+ */
 export function QueuePanel({ session }: { session: Session }) {
-  const { settings, setSetting, toast } = useApp();
-  const key = `queue.auto.${session.id}`;
-  const auto = settings[key] === true;
+  const { toast } = useApp();
   const [items, setItems] = useState<QueueItem[]>([]);
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -18,9 +20,14 @@ export function QueuePanel({ session }: { session: Session }) {
 
   const load = useCallback(() => api.queueList(session.id).then(setItems, () => {}), [session.id]);
   useEffect(() => void load(), [load]);
+  // Broadcast and scheduled prompts are added from elsewhere: refresh on session activity.
+  useEffect(() => {
+    const un = onSessionUpdated((s) => s.id === session.id && void load());
+    return () => void un.then((f) => f());
+  }, [session.id, load]);
 
   const pending = items.filter((i) => i.status === "pending");
-  // Usage ceiling (measured provider quota): auto-send waits until the window resets.
+  // Usage ceiling (measured provider quota): queued prompts wait until the window resets.
   const quota = useApp((s) => s.quota);
   const paused = Boolean(quota?.paused);
   const canSend = session.live && session.status === "ready" && session.statusConfidence === "measured" && !paused;
@@ -33,16 +40,10 @@ export function QueuePanel({ session }: { session: Session }) {
       await load();
     } catch (e) {
       toast({ kind: "error", title: "Queued prompt not sent", body: errorMessage(e) });
-      void setSetting(key, false);
     } finally {
       inflight.current = false;
     }
-  }, [session.id, load, toast, setSetting, key]);
-
-  // Auto-send exactly when the provider reports a measured Ready state.
-  useEffect(() => {
-    if (auto && canSend && pending.length > 0) void sendNext();
-  }, [auto, canSend, pending.length, session.lastActivityAt, sendNext]);
+  }, [session.id, load, toast]);
 
   const add = async () => {
     if (!draft.trim()) return;
@@ -71,22 +72,26 @@ export function QueuePanel({ session }: { session: Session }) {
         <span className="text-xs font-medium">Prompt queue</span>
         <span className="text-[11px] text-fg-subtle">{pending.length} pending</span>
         <div className="ml-auto flex items-center gap-2">
-          <Tooltip label="Send the next prompt automatically when the agent reports it is ready. Never sends while it waits for a permission answer.">
-            <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
-              {auto ? <Play className="size-3" /> : <Pause className="size-3" />}
-              Auto-send
-              <Switch checked={auto} onCheckedChange={(v) => void setSetting(key, v)} />
-            </label>
-          </Tooltip>
-          <Tooltip label={canSend ? "Send the next prompt now" : "Available when the agent reports a measured Ready state"}>
+          <Tooltip
+            label={
+              canSend
+                ? "Types the next prompt into the terminal and presses Enter. Check the screen first: if the agent shows a menu, Enter would answer it."
+                : "Available when the agent reports a measured Ready state"
+            }
+          >
             <span>
               <Button size="sm" variant="secondary" disabled={!canSend || pending.length === 0} onClick={sendNext}>
-                <Send /> Send next
+                <Keyboard /> Type next now
               </Button>
             </span>
           </Tooltip>
         </div>
       </div>
+      {pending.length > 0 && (
+        <div className="border-b border-border px-3 py-1.5 text-[11px] text-fg-subtle">
+          Queued prompts are never typed by themselves: an agent can show its own menus after a turn without telling DevCorePilot.
+        </div>
+      )}
       {paused && (
         <div className="border-b border-border px-3 py-1.5 text-[11px] text-danger" role="status">
           Usage ceiling reached ({quota?.ceiling}%): queued prompts wait until the usage window resets. Change the ceiling in Settings › Usage & quotas.

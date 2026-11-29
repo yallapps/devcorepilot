@@ -22,7 +22,8 @@ organized — with no account and no cloud backend.
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
 | Git | Branch, status, diff viewer, commit log, safe branch switching, worktree create/remove, same-folder conflict warning |
-| Prompt queue | Queue, reorder, edit; auto-send **only** when the agent reports a measured Ready state |
+| Prompt queue | Queue, reorder, edit; prompts are typed only when you click "Type next now" (never unattended — TD-021); broadcast and scheduled prompts are queued |
+| Organization | Groups and sub-groups, pinning, colors, session templates, Ctrl/⌘+K command palette with full-text search in conversations and memory, export to Markdown / PDF, open in VS Code / Cursor / Windsurf / Zed, queue a prompt in several sessions, scheduled prompts |
 | Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
 | Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
 | AI memory (opt-in) | Session summaries written by your own CLI after explicit consent, searchable (FTS5), editable, offered to new sessions, local MCP server for agents, catch-up of past sessions |

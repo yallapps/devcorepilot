@@ -7,12 +7,13 @@ import {
   Layers,
   PanelLeftClose,
   PanelLeftOpen,
+  Pin,
   Plus,
   Settings,
   SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn } from "../../lib/utils";
+import { cn, SESSION_COLORS } from "../../lib/utils";
 import { selectSessionsSorted, useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
@@ -126,6 +127,8 @@ export function Sidebar() {
             >
               <StatusDot session={s} />
               <span className="truncate">{s.name}</span>
+              {s.pinned && <Pin className="ml-auto size-3 shrink-0 text-accent" aria-label="Pinned" />}
+              {s.color && <span className={cn("size-1.5 shrink-0 rounded-full", !s.pinned && "ml-auto")} style={{ background: SESSION_COLORS[s.color] }} />}
             </button>
           ))}
         </div>

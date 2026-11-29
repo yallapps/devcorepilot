@@ -4,6 +4,7 @@ pub mod commands;
 pub mod commands_discovery;
 pub mod commands_features;
 pub mod commands_memory;
+pub mod commands_organize;
 pub mod db;
 pub mod discovery;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod hooks;
 pub mod mcp;
 pub mod memory;
 pub mod notifier;
+pub mod organize;
 pub mod providers;
 pub mod pty;
 pub mod session;
@@ -147,6 +149,18 @@ pub fn run() {
                 quitting: Default::default(),
                 backend_note,
             }));
+            // Scheduled prompts: checked every 20 s; sent only to measured-Ready agents (TD-012).
+            {
+                let state = app.state::<Arc<state::AppState>>().inner().clone();
+                std::thread::Builder::new()
+                    .name("scheduler".into())
+                    .spawn(move || {
+                        loop {
+                            std::thread::sleep(std::time::Duration::from_secs(20));
+                            organize::run_due(&state.sessions, &state.db, chrono::Utc::now());
+                        }
+                    })?;
+            }
             // A click on a notification brings DevCorePilot back and opens the session it is about.
             {
                 use tauri_plugin_notification::NotificationExt;
@@ -295,6 +309,25 @@ pub fn run() {
             commands_memory::ai_memory_backfill,
             commands_discovery::external_sessions_list,
             commands_discovery::external_session_open,
+            commands_organize::groups_list,
+            commands_organize::group_create,
+            commands_organize::group_update,
+            commands_organize::group_delete,
+            commands_organize::session_set_group,
+            commands_organize::session_set_pinned,
+            commands_organize::session_set_color,
+            commands_organize::templates_list,
+            commands_organize::template_save,
+            commands_organize::template_delete,
+            commands_organize::schedule_create,
+            commands_organize::schedule_list,
+            commands_organize::schedule_cancel,
+            commands_organize::global_search,
+            commands_organize::session_export_markdown,
+            commands_organize::session_export_file,
+            commands_organize::editors_list,
+            commands_organize::open_in_editor,
+            commands_organize::broadcast_prompt,
             commands_features::handoff_draft,
         ])
         .build(tauri::generate_context!())

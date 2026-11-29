@@ -362,3 +362,69 @@ fn import_validates_and_never_duplicates_a_running_conversation() {
     assert!(err.to_string().contains("already running"), "{err}");
     mgr.stop(&rec.id).unwrap();
 }
+
+#[test]
+fn scheduled_prompts_are_queued_and_never_typed() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let now = chrono::Utc::now();
+    mgr.db
+        .with(|c| {
+            crate::organize::schedule_create(
+                c,
+                &rec.id,
+                "Nightly check",
+                &(now + chrono::Duration::seconds(30)).to_rfc3339(),
+                "once",
+                now,
+            )
+        })
+        .unwrap();
+    assert_eq!(
+        crate::organize::run_due(&mgr, &mgr.db, now),
+        0,
+        "not due yet"
+    );
+    let due = now + chrono::Duration::minutes(1);
+    assert_eq!(crate::organize::run_due(&mgr, &mgr.db, due), 1);
+    let queue = mgr
+        .db
+        .with(|c| crate::features::queue_list(c, &rec.id))
+        .unwrap();
+    assert_eq!(queue.iter().filter(|q| q.status == "pending").count(), 1);
+    assert_eq!(queue[0].body, "Nightly check");
+    let sched = mgr
+        .db
+        .with(|c| crate::organize::schedule_list(c, Some(&rec.id)))
+        .unwrap();
+    assert_eq!(
+        (sched[0].status.as_str(), sched[0].last_result.as_deref()),
+        ("sent", Some("queued"))
+    );
+    let events = mgr
+        .db
+        .with(|c| repo::event_list(c, Some(&rec.id), 20))
+        .unwrap();
+    assert!(events.iter().any(|e| e.kind == "scheduled_prompt_queued"));
+    assert!(
+        !events.iter().any(|e| e.kind == "queue_prompt_sent"),
+        "nothing was typed"
+    );
+    assert!(
+        sink.notes
+            .lock()
+            .iter()
+            .any(|(_, b)| b.contains("Added to the queue"))
+    );
+    assert_eq!(
+        crate::organize::run_due(&mgr, &mgr.db, due),
+        0,
+        "handled once"
+    );
+    mgr.stop(&rec.id).unwrap();
+}

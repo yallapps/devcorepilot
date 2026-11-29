@@ -61,8 +61,65 @@ export interface Session {
   startedAt: string | null;
   endedAt: string | null;
   lastActivityAt: string | null;
+  groupId: string | null;
+  pinned: boolean;
+  color: SessionColor | null;
   /** Owned by this app instance with a live PTY. */
   live: boolean;
+}
+
+export type SessionColor = "red" | "orange" | "amber" | "green" | "teal" | "blue" | "violet" | "pink";
+
+export interface SessionGroup {
+  id: string;
+  name: string;
+  parentId: string | null;
+  color: SessionColor | null;
+  sortOrder: number;
+}
+
+export interface SessionTemplate {
+  id: string;
+  name: string;
+  provider: ProviderId;
+  projectId: string | null;
+  sessionName: string | null;
+  initialPrompt: string | null;
+  groupId: string | null;
+}
+
+export interface ScheduledPrompt {
+  id: string;
+  sessionId: string;
+  body: string;
+  nextRunAt: string;
+  repeat: "once" | "daily" | "weekdays";
+  status: "pending" | "sent" | "missed" | "cancelled";
+  lastRunAt: string | null;
+  lastResult: string | null;
+}
+
+export interface SearchHit {
+  kind: "session" | "memory";
+  id: string;
+  title: string;
+  /** Matched words are wrapped in [ ]. */
+  snippet: string;
+  sessionId: string | null;
+  provider: ProviderId | null;
+  updatedAt: string | null;
+}
+
+export interface EditorInfo {
+  id: "vscode" | "cursor" | "windsurf" | "zed";
+  label: string;
+  path: string;
+}
+
+export interface BroadcastResult {
+  sessionId: string;
+  outcome: "queued" | "refused";
+  message: string | null;
 }
 
 export interface SessionEvent {

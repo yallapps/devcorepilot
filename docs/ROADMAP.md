@@ -14,6 +14,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
 | 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
 | A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
+| A.4 | Organization: groups / sub-groups, pin, colors, templates, Ctrl+K palette, FTS5 search (sessions + memory), Markdown / PDF export, open in editor, queue in several sessions, scheduled prompts (queued) | ✅ (Windows verified live via the real UI; unattended typing removed — TD-021) |
 | A.7 | Notifications: optional sound, per-session mute, grouping of bursts, click opens the session | ✅ (Windows: delivery, sound and mute verified live via the toast history; click path verified up to the UI event — the banner did not show on the test machine, so the OS click itself is not live-verified) |
 | A.5 | Sessions started outside DevCorePilot: running Claude sessions (documented), Claude / Codex history (best effort, flagged), resume, copy (fork), confirmed take-over | ✅ (Windows verified live with Claude Code; Codex resume/fork not yet live-verified) |
 | A.2 | AI memory (opt-in, consent): summaries by the user’s CLI, local storage with FTS5 search, edit / pin / delete / notes, offered to new sessions, local MCP server, catch-up of past sessions | ✅ (Windows verified live with Claude Code; Codex summary implemented, not yet live-verified) |
@@ -28,7 +29,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | Resume stopped session | ✅ live-tested | 🟡 launches `codex resume <id>`; no event until next turn | |
 | Precise status | ✅ measured via hooks | 🟡 turn-complete measured, rest estimated | F6/F7 in PROVIDER_CAPABILITIES |
 | Notifications | ✅ needs input, turn complete, failures | ✅ turn complete, exits | |
-| Prompt queue auto-send | ✅ live-tested (gating verified) | ✅ after a measured turn completion | TD-012 |
+| Prompt queue | 🟡 manual "Type next now" only — unattended typing removed after finding F12; turn-end delivery via the documented Stop hook planned | 🟡 manual only | TD-021 |
 | Handoff (as initial prompt) | ✅ | ✅ | ≤ 20 000 chars (command-line limit) |
 | Usage & quotas | ✅ live-tested (status line: cost estimate, context, 5h/7d windows) | ⛔ no documented feed without trusted hooks; shown as “without data” | TD-017 |
 | Pause queued prompts at a usage ceiling | ✅ live-tested | n/a | never sends or approves anything |
@@ -39,7 +40,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 
 Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
 
-1. A.4 Organization: groups, pinning, colors, templates, Ctrl+K, FTS5 search, exports, open in editor, broadcast, scheduled prompts.
+1. Turn-end delivery of queued / broadcast / scheduled prompts through the documented Claude Stop hook (`decision: "block"`), synchronous hook replies through the session host (TD-021).
 2. Opt-in Codex hooks installer (with trust explanation): approval detection and `PostModelRequest` token usage.
 3. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).
 4. Live verification of Codex resume / fork of outside sessions.
