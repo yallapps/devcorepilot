@@ -21,7 +21,7 @@ organized — with no account and no cloud backend.
 | Outside sessions | Lists Claude conversations running in other terminals and recent Claude / Codex history; resume, copy (fork) or take over (confirmed) |
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
-| Git | Branch, status, diff viewer, commit log, safe branch switching, worktree create/remove, same-folder conflict warning |
+| Git | Branch, status, diff viewer, commit log, safe branch switching, same-folder conflict warning; **worktrees end to end**: start a session on its own branch, review changes file by file, stage and commit after confirmation, merge into the base at the end (confirmed, `--no-ff`, cancelled on conflict), remove the worktree (never forced) |
 | Prompt queue | Queue, reorder, edit; **turn-end delivery** for Claude Code through its documented Stop hook — nothing is typed; otherwise "Type next now" (never typed unattended — TD-021 / TD-023); broadcast and scheduled prompts are delivered at the next turn end |
 | Organization | Groups and sub-groups, pinning, colors, session templates, Ctrl/⌘+K command palette with full-text search in conversations and memory, export to Markdown / PDF, open in VS Code / Cursor / Windsurf / Zed, queue a prompt in several sessions, scheduled prompts |
 | Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
@@ -90,7 +90,8 @@ the UI is driven end to end without touching your real data.
 - **Codex session id** is captured from the session file (observed format) or the first turn
   notification; until then a Codex session cannot be resumed from DevCorePilot.
 - **Claude hooks require workspace trust.** In a folder Claude Code has not trusted yet, the trust
-  dialog appears in the terminal; statuses are estimated until you accept it.
+  dialog appears in the terminal; statuses are estimated until you accept it. A new worktree is a new folder for
+  Claude Code, so it asks again there.
 - Plain shell terminals (PowerShell, cmd, WSL, bash, zsh) are not yet a session type; agent sessions
   run the agent CLI directly.
 - AI memory: offering memory to new sessions works for Claude Code only (Codex gets the MCP server); Codex summaries

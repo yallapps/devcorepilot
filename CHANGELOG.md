@@ -9,6 +9,13 @@
   are typed only when you click **Type next now**.
 
 ### Added
+- **Worktrees end to end.** *New session › Working tree › New worktree on its own branch* creates `<repo>.worktrees/<branch>`
+  from the current branch and starts the agent there. *Review & commit* shows every changed file with its diff (untracked
+  files included), stages what you tick and commits only after a confirmation listing the message and the files (your
+  repository hooks run; nothing is pushed); discarding a tracked file is confirmed, untracked files are never deleted.
+  When the session ends, a banner proposes *Review & merge*: commits, diff stat and blockers as reported by git, then
+  `git merge --no-ff` into the base branch after confirmation — cancelled with `git merge --abort` if git reports a
+  conflict. *Remove worktree* never forces, and deleting the branch uses `git branch -d` (refused if not merged).
 - **Turn-end delivery (Claude Code).** When an agent finishes a turn, DevCorePilot hands it the next queued prompt
   through Claude Code's documented Stop hook (`additionalContext`) — no keystroke, so nothing can answer a menu by
   mistake. Per-session *Deliver at turn end* switch in the queue; broadcast and scheduled prompts are flagged for it.
@@ -60,14 +67,17 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-023 added; migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-024 added; migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 79 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
-  organization, scheduler),
-  31 frontend tests,
+- 80 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler, real-repository stage / commit / merge / conflict),
+  38 frontend tests,
   clippy and rustfmt clean.
+- Worktrees: live via the real UI — session created in a new worktree (Claude Code launched there; its trust dialog for
+  the new folder left to the user, finding F16), partial staging, confirmed commit, confirmed discard, `--no-ff` merge,
+  conflicting merge aborted with the base unchanged, worktree removed while git kept the unmerged branch.
 - Turn-end delivery: live with Claude Code — locally and through the real session host (live_smoke `DCP_SMOKE_QUEUE`),
   and in the real UI: FIRST, then the queued SECOND and the broadcast THIRD delivered by the Stop hook.
 - Organization: live via the real UI — groups and sub-groups, color and pin shown, Ctrl+K found a word from a real

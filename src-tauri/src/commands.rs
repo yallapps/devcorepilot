@@ -639,7 +639,12 @@ pub async fn git_diff(
     let st = state.inner().clone();
     blocking(move || {
         let path = authorize_repo(&st, &project_id, worktree.as_deref())?;
-        git::diff(&path, file.as_deref(), staged)
+        let d = git::diff(&path, file.as_deref(), staged)?;
+        // `git diff` ignores untracked files: show their content as an added file.
+        match file.as_deref() {
+            Some(f) if d.is_empty() && !staged => git::untracked_diff(&path, f).or(Ok(d)),
+            _ => Ok(d),
+        }
     })
     .await
 }
@@ -691,12 +696,18 @@ pub async fn git_worktree_add(
         let safe: String = branch.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
         let parent = root.parent().ok_or_else(|| AppError::Validation("repository has no parent folder".into()))?;
         let target = parent.join(format!("{repo_name}.worktrees")).join(safe);
+        // The branch the worktree starts from is its proposed merge target (TD-024).
+        let base_branch = match &base {
+            Some(b) => Some(b.clone()),
+            None if create_branch => git::status(&root)?.branch,
+            None => None,
+        };
         git::worktree_add(&root, &target, &branch, create_branch, base.as_deref())?;
         let t = target.to_string_lossy().into_owned();
         st.db.with(|c| {
             c.execute(
-                "INSERT OR IGNORE INTO git_worktrees (id, project_id, path, branch, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                rusqlite::params![crate::db::new_id(), project_id, t, branch, crate::db::now()],
+                "INSERT OR IGNORE INTO git_worktrees (id, project_id, path, branch, created_at, base_branch) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                rusqlite::params![crate::db::new_id(), project_id, t, branch, crate::db::now(), base_branch],
             )?;
             Ok(())
         })?;
@@ -710,7 +721,8 @@ pub async fn git_worktree_remove(
     state: State<'_, Arc<AppState>>,
     project_id: String,
     path: String,
-) -> AppResult<()> {
+    delete_branch: Option<bool>,
+) -> AppResult<WorktreeRemoved> {
     let st = state.inner().clone();
     blocking(move || {
         let root = authorize_repo(&st, &project_id, None)?;
@@ -732,11 +744,176 @@ pub async fn git_worktree_remove(
                 "a running session uses this worktree".into(),
             ));
         }
+        let branch = git::worktrees(&root)?
+            .into_iter()
+            .find(|w| norm(&w.path) == norm(&path))
+            .and_then(|w| w.branch);
         git::worktree_remove(&root, Path::new(&path))?;
         st.db.with(|c| {
             c.execute("DELETE FROM git_worktrees WHERE path = ?1", [&path])?;
             Ok(())
-        })
+        })?;
+        // `git branch -d` refuses an unmerged branch: report it, the worktree is already removed.
+        match (delete_branch.unwrap_or(false), branch) {
+            (true, Some(b)) => Ok(match git::branch_delete(&root, &b) {
+                Ok(()) => WorktreeRemoved {
+                    branch_deleted: true,
+                    branch_message: None,
+                },
+                Err(e) => WorktreeRemoved {
+                    branch_deleted: false,
+                    branch_message: Some(e.to_string()),
+                },
+            }),
+            _ => Ok(WorktreeRemoved {
+                branch_deleted: false,
+                branch_message: None,
+            }),
+        }
+    })
+    .await
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreeRemoved {
+    branch_deleted: bool,
+    branch_message: Option<String>,
+}
+
+// ───────────── Changes, commit and merge of a worktree (A.6, TD-024) ─────────────
+// Each command is one explicit user action confirmed in the UI; nothing here runs by itself.
+
+#[tauri::command]
+pub async fn git_stage(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+    worktree: Option<String>,
+    paths: Vec<String>,
+    staged: bool,
+) -> AppResult<()> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let path = authorize_repo(&st, &project_id, worktree.as_deref())?;
+        if staged {
+            git::stage(&path, &paths)
+        } else {
+            git::unstage(&path, &paths)
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_commit(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+    worktree: Option<String>,
+    message: String,
+) -> AppResult<String> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let path = authorize_repo(&st, &project_id, worktree.as_deref())?;
+        git::commit(&path, &message)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn git_discard(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+    worktree: Option<String>,
+    file: String,
+) -> AppResult<()> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let path = authorize_repo(&st, &project_id, worktree.as_deref())?;
+        git::discard(&path, &file)
+    })
+    .await
+}
+
+/// Worktree path, its branch and the base it merges into (recorded at creation, otherwise the
+/// branch checked out in the main folder).
+fn worktree_merge_target(
+    st: &AppState,
+    project_id: &str,
+    worktree: &str,
+) -> AppResult<(PathBuf, PathBuf, String, String)> {
+    let root = authorize_repo(st, project_id, None)?;
+    let wt = authorize_repo(st, project_id, Some(worktree))?;
+    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
+    if norm(&root.to_string_lossy()) == norm(&wt.to_string_lossy()) {
+        return Err(AppError::Validation(
+            "this is the main folder, not a worktree".into(),
+        ));
+    }
+    let branch = git::status(&wt)?
+        .branch
+        .ok_or_else(|| AppError::Conflict("the worktree is on a detached HEAD".into()))?;
+    let recorded: Option<String> = st.db.with(|c| {
+        let mut q =
+            c.prepare("SELECT path, base_branch FROM git_worktrees WHERE project_id = ?1")?;
+        let rows = q.query_map([project_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        let mut found = None;
+        for row in rows {
+            let (p, b) = row?;
+            if norm(&p) == norm(worktree) {
+                found = b;
+            }
+        }
+        Ok(found)
+    })?;
+    let base = match recorded.filter(|b| git::branch_exists(&root, b)) {
+        Some(b) => b,
+        None => git::status(&root)?
+            .branch
+            .ok_or_else(|| AppError::Conflict("the main folder is on a detached HEAD".into()))?,
+    };
+    if base == branch {
+        return Err(AppError::Validation(
+            "the worktree is on its base branch".into(),
+        ));
+    }
+    Ok((root, wt, branch, base))
+}
+
+#[tauri::command]
+pub async fn git_merge_info(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+    worktree: String,
+) -> AppResult<git::MergeInfo> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let (root, wt, branch, base) = worktree_merge_target(&st, &project_id, &worktree)?;
+        git::merge_info(&root, &wt, &branch, &base)
+    })
+    .await
+}
+
+/// Merges the worktree's branch into its base in the main folder, after the user confirmed the
+/// exact branch names shown by `git_merge_info` (they are checked again here).
+#[tauri::command]
+pub async fn git_merge(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+    worktree: String,
+    branch: String,
+    base: String,
+) -> AppResult<git::MergeOutcome> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let (root, wt, b, base_now) = worktree_merge_target(&st, &project_id, &worktree)?;
+        if b != branch || base_now != base {
+            return Err(AppError::Conflict(
+                "the branches changed since you confirmed; review the merge again".into(),
+            ));
+        }
+        git::merge(&root, &wt, &branch, &base)
     })
     .await
 }

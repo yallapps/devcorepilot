@@ -1,12 +1,14 @@
 import { copyText } from "../../lib/clipboard";
-import { Brain, Copy, FileDiff, GitBranch, RefreshCw } from "lucide-react";
+import { Brain, Copy, FileDiff, FolderGit2, GitBranch, ListChecks, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, onMemoryUpdated } from "../../lib/api";
 import type { AiMemory, GitOverview, Session, SessionEvent } from "../../lib/types";
 import { basename, relativeTime } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderLabel, StatusBadge } from "../badges";
+import { ChangesDialog } from "../git/ChangesDialog";
 import { DiffDialog } from "../git/DiffDialog";
+import { WorktreeDialog } from "../git/WorktreeDialog";
 import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
 import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
@@ -48,6 +50,8 @@ function label(kind: string) {
 export function SessionGit({ session }: { session: Session }) {
   const [git, setGit] = useState<GitOverview | null>(null);
   const [diffFile, setDiffFile] = useState<string | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const [worktreeOpen, setWorktreeOpen] = useState(false);
   const load = useCallback(() => {
     if (!session.projectId) return;
     api.gitOverview(session.projectId, session.worktreePath ?? undefined).then(setGit, () => setGit(null));
@@ -73,7 +77,7 @@ export function SessionGit({ session }: { session: Session }) {
         {st.files.slice(0, 200).map((f) => (
           <button
             key={f.path}
-            onClick={() => f.kind !== "untracked" && setDiffFile(f.path)}
+            onClick={() => setDiffFile(f.path)}
             className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-xs hover:bg-hover"
             title={f.path}
           >
@@ -81,10 +85,26 @@ export function SessionGit({ session }: { session: Session }) {
               {f.kind === "untracked" ? "U" : f.kind[0].toUpperCase()}
             </span>
             <span className="truncate text-fg-muted">{f.path}</span>
-            {f.kind !== "untracked" && <FileDiff className="ml-auto size-3 shrink-0 text-fg-subtle" />}
+            <FileDiff className="ml-auto size-3 shrink-0 text-fg-subtle" />
           </button>
         ))}
       </div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <Button size="sm" variant="secondary" onClick={() => setChangesOpen(true)}>
+          <ListChecks /> Review & commit
+        </Button>
+        {session.worktreePath && (
+          <Button size="sm" variant="secondary" onClick={() => setWorktreeOpen(true)}>
+            <FolderGit2 /> Worktree & merge
+          </Button>
+        )}
+      </div>
+      {changesOpen && (
+        <ChangesDialog projectId={session.projectId} worktree={session.worktreePath ?? undefined} onClose={() => { setChangesOpen(false); load(); }} />
+      )}
+      {worktreeOpen && session.worktreePath && (
+        <WorktreeDialog projectId={session.projectId} worktree={session.worktreePath} sessionLive={session.live} onClose={() => { setWorktreeOpen(false); load(); }} />
+      )}
       {diffFile && (
         <DiffDialog projectId={session.projectId} worktree={session.worktreePath ?? undefined} file={diffFile} onClose={() => setDiffFile(null)} />
       )}

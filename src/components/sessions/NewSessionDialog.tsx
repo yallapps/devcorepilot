@@ -3,10 +3,20 @@ import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { MemoryPreview, ProviderId, SessionTemplate, Worktree } from "../../lib/types";
-import { cn, providerMeta, samePath } from "../../lib/utils";
+import { basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
 import { Button, Dialog, Input, Label, Select, Textarea } from "../ui";
+
+const NEW_WORKTREE = "__new_worktree__";
+
+/** Default branch for a new session worktree: `dcp/<session name>` or `dcp/session-<date>`. */
+export function defaultBranch(name: string, now = new Date()): string {
+  const slug = name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  return `dcp/${slug || `session-${stamp}`}`;
+}
 
 export function NewSessionDialog() {
   const { newSessionOpen, newSessionDefaults: d, closeNewSession, projects, detections, sessions, upsertSession, upsertProject, openInWorkspace, toast, navigate } = useApp();
@@ -14,6 +24,10 @@ export function NewSessionDialog() {
   const [projectId, setProjectId] = useState<string>("");
   const [worktree, setWorktree] = useState<string>("");
   const [worktrees, setWorktrees] = useState<Worktree[]>([]);
+  // A.6: a new worktree on its own branch, created when the session starts.
+  const [isRepo, setIsRepo] = useState(false);
+  const [baseBranch, setBaseBranch] = useState<string | null>(null);
+  const [newBranch, setNewBranch] = useState("");
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,12 +44,19 @@ export function NewSessionDialog() {
 
   useEffect(() => {
     setWorktrees([]);
+    setIsRepo(false);
+    setBaseBranch(null);
     if (!projectId || !newSessionOpen) return;
-    api.gitOverview(projectId).then((o) => setWorktrees(o.worktrees.filter((w) => !w.isMain)), () => {});
+    api.gitOverview(projectId).then((o) => {
+      setWorktrees(o.worktrees.filter((w) => !w.isMain));
+      setIsRepo(o.isRepo && Boolean(o.status?.head));
+      setBaseBranch(o.status?.branch ?? null);
+    }, () => {});
   }, [projectId, newSessionOpen]);
 
   const project = projects.find((p) => p.id === projectId);
-  const cwd = worktree || project?.path || "";
+  const creatingWorktree = worktree === NEW_WORKTREE;
+  const cwd = creatingWorktree ? "" : worktree || project?.path || "";
   const conflicts = useMemo(
     () => Object.values(sessions).filter((s) => s.live && cwd && samePath(s.cwd, cwd)),
     [sessions, cwd],
@@ -66,8 +87,9 @@ export function NewSessionDialog() {
   useEffect(() => {
     setMemory(null);
     setIncludeMemory(true);
-    if (!newSessionOpen || !cwd || provider !== "claude-code") return;
-    api.aiMemoryPreview(cwd, projectId || undefined).then(setMemory, () => {});
+    const where = cwd || project?.path;
+    if (!newSessionOpen || !where || provider !== "claude-code") return;
+    api.aiMemoryPreview(where, projectId || undefined).then(setMemory, () => {});
   }, [newSessionOpen, cwd, projectId, provider]);
 
   const addFolder = async () => {
@@ -86,11 +108,21 @@ export function NewSessionDialog() {
     if (!project) return;
     setBusy(true);
     try {
+      let wt = worktree;
+      if (creatingWorktree) {
+        const branch = newBranch.trim() || defaultBranch(name);
+        try {
+          wt = await api.gitWorktreeAdd(project.id, branch, true);
+        } catch (e) {
+          toast({ kind: "error", title: "Worktree not created", body: errorMessage(e) });
+          return;
+        }
+      }
       const s = await api.sessionCreate({
         provider,
         projectId: project.id,
-        worktreePath: worktree || undefined,
-        cwd: worktree || undefined,
+        worktreePath: wt || undefined,
+        cwd: wt || undefined,
         name: name.trim() || undefined,
         initialPrompt: prompt.trim() || undefined,
         includeMemory: memory ? includeMemory : undefined,
@@ -188,17 +220,28 @@ export function NewSessionDialog() {
           )}
         </div>
 
-        {worktrees.length > 0 && (
+        {(worktrees.length > 0 || isRepo) && (
           <div>
             <Label hint="isolate parallel work">Working tree</Label>
-            <Select value={worktree} onChange={(e) => setWorktree(e.target.value)}>
+            <Select value={worktree} onChange={(e) => { setWorktree(e.target.value); if (e.target.value === NEW_WORKTREE && !newBranch) setNewBranch(defaultBranch(name)); }}>
               <option value="">Main working tree</option>
+              {isRepo && <option value={NEW_WORKTREE}>New worktree on its own branch…</option>}
               {worktrees.map((w) => (
                 <option key={w.path} value={w.path}>
                   {w.branch ?? "detached"} — {w.path}
                 </option>
               ))}
             </Select>
+            {creatingWorktree && (
+              <div className="mt-2">
+                <Input value={newBranch} aria-label="New branch" placeholder={defaultBranch(name)} onChange={(e) => setNewBranch(e.target.value)} />
+                <p className="mt-1 text-[11px] text-fg-subtle">
+                  A new branch from {baseBranch ?? "the current commit"}, in a folder next to the project ({basename(project?.path ?? "")}.worktrees). When the session
+                  ends you can review its changes, commit and merge them into {baseBranch ?? "the base branch"} — only when you confirm.
+                  {provider === "claude-code" && " Claude Code asks whether you trust this new folder: answer it in the terminal."}
+                </p>
+              </div>
+            )}
           </div>
         )}
 

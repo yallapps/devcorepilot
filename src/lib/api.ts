@@ -4,6 +4,9 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
   AppInfo,
   Commit,
+  MergeInfo,
+  MergeOutcome,
+  WorktreeRemoved,
   CreateSessionRequest,
   GitOverview,
   MemoryEntry,
@@ -103,7 +106,15 @@ export const api = {
     call<void>("git_checkout", { projectId, worktree, branch }),
   gitWorktreeAdd: (projectId: string, branch: string, createBranch: boolean, base?: string) =>
     call<string>("git_worktree_add", { projectId, branch, createBranch, base }),
-  gitWorktreeRemove: (projectId: string, path: string) => call<void>("git_worktree_remove", { projectId, path }),
+  gitWorktreeRemove: (projectId: string, path: string, deleteBranch = false) =>
+    call<WorktreeRemoved>("git_worktree_remove", { projectId, path, deleteBranch }),
+  gitStage: (projectId: string, paths: string[], staged: boolean, worktree?: string) =>
+    call<void>("git_stage", { projectId, worktree, paths, staged }),
+  gitCommit: (projectId: string, message: string, worktree?: string) => call<string>("git_commit", { projectId, worktree, message }),
+  gitDiscard: (projectId: string, file: string, worktree?: string) => call<void>("git_discard", { projectId, worktree, file }),
+  gitMergeInfo: (projectId: string, worktree: string) => call<MergeInfo>("git_merge_info", { projectId, worktree }),
+  gitMerge: (projectId: string, worktree: string, branch: string, base: string) =>
+    call<MergeOutcome>("git_merge", { projectId, worktree, branch, base }),
 
   // prompt library
   promptsList: () => call<PromptTemplate[]>("prompts_list"),

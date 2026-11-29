@@ -1,5 +1,11 @@
 //! Git integration through the user's `git` CLI (TD-009). Argv only, never a shell.
-//! Nothing here commits, merges, deletes branches or discards changes.
+//!
+//! Write operations (TD-024) exist only as explicit, single-purpose functions called after the
+//! user confirmed them in the UI: stage / unstage, commit of what is staged (the repository's
+//! hooks run, never `--no-verify`), discard of one tracked file, `--no-ff` merge of a worktree
+//! branch into its base (aborted and reported on conflict, never resolved automatically), and
+//! `git branch -d` (git refuses unmerged branches; `-D` is never used). Nothing is pushed, nothing
+//! is forced, nothing runs by itself.
 
 use crate::error::{AppError, AppResult};
 use serde::Serialize;
@@ -9,6 +15,15 @@ use std::process::{Command, Stdio};
 const MAX_DIFF: usize = 2 * 1024 * 1024;
 
 fn git(repo: &Path, args: &[&str]) -> AppResult<String> {
+    let (ok, out, err) = git_raw(repo, args)?;
+    if !ok {
+        return Err(AppError::Git(err.trim().to_string()));
+    }
+    Ok(out)
+}
+
+/// Runs git and returns (success, stdout, stderr) without turning a failure into an error.
+fn git_raw(repo: &Path, args: &[&str]) -> AppResult<(bool, String, String)> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(repo).args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0")
@@ -25,12 +40,11 @@ fn git(repo: &Path, args: &[&str]) -> AppResult<String> {
     let out = cmd
         .output()
         .map_err(|e| AppError::Git(format!("cannot run git: {e}")))?;
-    if !out.status.success() {
-        return Err(AppError::Git(
-            String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        ));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok((
+        out.status.success(),
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+    ))
 }
 
 pub fn version() -> Option<String> {
@@ -211,19 +225,7 @@ pub fn log(repo: &Path, limit: u32) -> AppResult<Vec<Commit>> {
         Err(AppError::Git(e)) if e.contains("does not have any commits") => return Ok(vec![]),
         Err(e) => return Err(e),
     };
-    Ok(out
-        .split('\x1e')
-        .filter_map(|r| {
-            let f: Vec<&str> = r.trim_matches(['\n', '\r']).split('\x1f').collect();
-            (f.len() == 5).then(|| Commit {
-                hash: f[0].into(),
-                short: f[1].into(),
-                author: f[2].into(),
-                date: f[3].into(),
-                subject: f[4].into(),
-            })
-        })
-        .collect())
+    Ok(parse_commits(&out))
 }
 
 #[derive(Debug, Serialize)]
@@ -361,6 +363,270 @@ pub fn worktree_remove(repo: &Path, target: &Path) -> AppResult<()> {
     }
 }
 
+fn validate_paths(paths: &[String]) -> AppResult<()> {
+    if paths.is_empty() {
+        return Err(AppError::Validation("no file selected".into()));
+    }
+    paths.iter().try_for_each(|p| validate_rel_path(p))
+}
+
+fn has_head(repo: &Path) -> bool {
+    git(repo, &["rev-parse", "--verify", "-q", "HEAD"]).is_ok()
+}
+
+fn parse_commits(out: &str) -> Vec<Commit> {
+    out.split('\x1e')
+        .filter_map(|r| {
+            let f: Vec<&str> = r.trim_matches(['\n', '\r']).split('\x1f').collect();
+            (f.len() == 5).then(|| Commit {
+                hash: f[0].into(),
+                short: f[1].into(),
+                author: f[2].into(),
+                date: f[3].into(),
+                subject: f[4].into(),
+            })
+        })
+        .collect()
+}
+
+/// Content of an untracked file shown as an added-file diff (git diff ignores untracked files).
+pub fn untracked_diff(repo: &Path, file: &str) -> AppResult<String> {
+    validate_rel_path(file)?;
+    let st = status(repo)?;
+    if !st
+        .files
+        .iter()
+        .any(|f| f.path == file && f.kind == "untracked")
+    {
+        return Err(AppError::Validation("not an untracked file".into()));
+    }
+    let bytes = std::fs::read(repo.join(file))
+        .map_err(|e| AppError::Git(format!("cannot read {file}: {e}")))?;
+    if bytes.contains(&0) {
+        return Ok(format!("new file {file}\n(binary content not shown)\n"));
+    }
+    let truncated = bytes.len() > MAX_DIFF;
+    let mut text = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_DIFF)]).into_owned();
+    if text.ends_with('\n') {
+        text.pop();
+    }
+    let lines: Vec<&str> = if text.is_empty() {
+        vec![]
+    } else {
+        text.split('\n').collect()
+    };
+    let mut out = format!(
+        "new file {file}\n--- /dev/null\n+++ b/{file}\n@@ -0,0 +1,{} @@\n",
+        lines.len()
+    );
+    for l in lines {
+        out.push('+');
+        out.push_str(l.trim_end_matches('\r'));
+        out.push('\n');
+    }
+    if truncated {
+        out.push_str("\n… file truncated (larger than 2 MB)\n");
+    }
+    Ok(out)
+}
+
+/// `git add -- <paths>` (files the user selected).
+pub fn stage(repo: &Path, paths: &[String]) -> AppResult<()> {
+    validate_paths(paths)?;
+    let mut args = vec!["add", "--"];
+    args.extend(paths.iter().map(String::as_str));
+    git(repo, &args).map(|_| ())
+}
+
+/// Removes files from the index; the working tree is untouched.
+pub fn unstage(repo: &Path, paths: &[String]) -> AppResult<()> {
+    validate_paths(paths)?;
+    let mut args = if has_head(repo) {
+        vec!["restore", "--staged", "--"]
+    } else {
+        vec!["rm", "--cached", "-q", "--"]
+    };
+    args.extend(paths.iter().map(String::as_str));
+    git(repo, &args).map(|_| ())
+}
+
+/// Commits what is staged, nothing else. The repository's hooks run normally.
+/// Returns the new commit hash.
+pub fn commit(repo: &Path, message: &str) -> AppResult<String> {
+    let message = message.trim();
+    if message.is_empty() {
+        return Err(AppError::Validation("the commit message is empty".into()));
+    }
+    let st = status(repo)?;
+    if st.files.iter().any(|f| f.kind == "conflicted") {
+        return Err(AppError::Conflict(
+            "resolve the conflicted files first".into(),
+        ));
+    }
+    if !st.files.iter().any(|f| f.staged != ".") {
+        return Err(AppError::Validation("nothing is staged".into()));
+    }
+    git(repo, &["commit", "-q", "-m", message])?;
+    Ok(git(repo, &["rev-parse", "HEAD"])?.trim().to_string())
+}
+
+/// Throws away the unstaged changes of one tracked file (`git restore -- <file>`), after the user
+/// confirmed it. Untracked files are refused: deleting files is left to the user.
+pub fn discard(repo: &Path, file: &str) -> AppResult<()> {
+    validate_rel_path(file)?;
+    let st = status(repo)?;
+    match st.files.iter().find(|f| f.path == file) {
+        None => Err(AppError::NotFound("the file has no changes".into())),
+        Some(f) if f.kind == "untracked" => Err(AppError::Validation(
+            "untracked files are not deleted by DevCorePilot".into(),
+        )),
+        Some(f) if f.unstaged == "." => Err(AppError::Validation(
+            "the file has no unstaged changes".into(),
+        )),
+        Some(_) => git(repo, &["restore", "--", file]).map(|_| ()),
+    }
+}
+
+pub fn branch_exists(repo: &Path, name: &str) -> bool {
+    validate_branch(repo, name).is_ok()
+        && git(
+            repo,
+            &["rev-parse", "--verify", "-q", &format!("refs/heads/{name}")],
+        )
+        .is_ok()
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergeInfo {
+    pub branch: String,
+    pub base: String,
+    /// Commits on the branch that are not in the base.
+    pub ahead: i64,
+    /// Commits on the base that are not in the branch.
+    pub behind: i64,
+    pub commits: Vec<Commit>,
+    pub stat: String,
+    pub worktree_clean: bool,
+    /// Untracked files in the worktree: they are not part of any commit, so not of the merge.
+    pub worktree_untracked: usize,
+    pub main_path: String,
+    pub main_branch: Option<String>,
+    pub main_clean: bool,
+    /// Why the merge cannot be proposed right now (empty = it can).
+    pub blockers: Vec<String>,
+}
+
+/// What merging `branch` (checked out in `worktree`) into `base` would do, as reported by git.
+pub fn merge_info(main: &Path, worktree: &Path, branch: &str, base: &str) -> AppResult<MergeInfo> {
+    validate_branch(main, branch)?;
+    validate_branch(main, base)?;
+    let range = format!("{base}...{branch}");
+    let counts = git(main, &["rev-list", "--left-right", "--count", &range])?;
+    let mut it = counts
+        .split_whitespace()
+        .map(|n| n.parse::<i64>().unwrap_or(0));
+    let behind = it.next().unwrap_or(0);
+    let ahead = it.next().unwrap_or(0);
+    let commits = parse_commits(&git(
+        main,
+        &[
+            "log",
+            "-n200",
+            "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e",
+            &format!("{base}..{branch}"),
+        ],
+    )?);
+    let stat = git(main, &["diff", "--no-color", "--stat", &range])?;
+    let wt = status(worktree)?;
+    let mn = status(main)?;
+    let tracked_dirty = |s: &GitStatus| s.files.iter().any(|f| f.kind != "untracked");
+    let mut blockers = Vec::new();
+    if wt.branch.as_deref() != Some(branch) {
+        blockers.push(format!("The worktree is no longer on {branch}"));
+    }
+    if tracked_dirty(&wt) {
+        blockers.push("The worktree has uncommitted changes".into());
+    }
+    if mn.branch.as_deref() != Some(base) {
+        blockers.push(format!(
+            "The main folder is on {} instead of {base}",
+            mn.branch.as_deref().unwrap_or("a detached HEAD")
+        ));
+    }
+    if tracked_dirty(&mn) {
+        blockers.push("The main folder has uncommitted changes".into());
+    }
+    if ahead == 0 {
+        blockers.push(format!("{branch} has no commit that {base} does not have"));
+    }
+    Ok(MergeInfo {
+        branch: branch.into(),
+        base: base.into(),
+        ahead,
+        behind,
+        commits,
+        stat,
+        worktree_clean: !tracked_dirty(&wt),
+        worktree_untracked: wt.files.iter().filter(|f| f.kind == "untracked").count(),
+        main_path: main.to_string_lossy().into_owned(),
+        main_branch: mn.branch.clone(),
+        main_clean: !tracked_dirty(&mn),
+        blockers,
+    })
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(tag = "result", rename_all = "camelCase")]
+pub enum MergeOutcome {
+    /// Merge commit created.
+    Merged { hash: String },
+    /// Git reported conflicts: the merge was aborted, the base is unchanged.
+    Conflict { files: Vec<String>, message: String },
+}
+
+/// Merges `branch` into `base` in the main worktree with `--no-ff`, after re-checking every
+/// condition of [`merge_info`]. On conflict the merge is aborted (`git merge --abort`) and the
+/// conflicted files are reported; nothing is resolved automatically.
+pub fn merge(main: &Path, worktree: &Path, branch: &str, base: &str) -> AppResult<MergeOutcome> {
+    let info = merge_info(main, worktree, branch, base)?;
+    if let Some(b) = info.blockers.first() {
+        return Err(AppError::Conflict(b.clone()));
+    }
+    let msg = format!("Merge branch '{branch}' into {base}");
+    let (ok, out, err) = git_raw(main, &["merge", "--no-ff", "--no-edit", "-m", &msg, branch])?;
+    if ok {
+        return Ok(MergeOutcome::Merged {
+            hash: git(main, &["rev-parse", "HEAD"])?.trim().to_string(),
+        });
+    }
+    let files: Vec<String> = status(main)?
+        .files
+        .into_iter()
+        .filter(|f| f.kind == "conflicted")
+        .map(|f| f.path)
+        .collect();
+    // Only abort a merge that is actually in progress (a refused merge leaves nothing to abort).
+    if git(main, &["rev-parse", "--verify", "-q", "MERGE_HEAD"]).is_ok() {
+        git(main, &["merge", "--abort"])?;
+    }
+    if files.is_empty() {
+        return Err(AppError::Git(
+            format!("{} {}", err.trim(), out.trim()).trim().to_string(),
+        ));
+    }
+    Ok(MergeOutcome::Conflict {
+        files,
+        message: out.trim().to_string(),
+    })
+}
+
+/// `git branch -d`: git refuses when the branch is not merged. Never `-D`.
+pub fn branch_delete(repo: &Path, name: &str) -> AppResult<()> {
+    validate_branch(repo, name)?;
+    git(repo, &["branch", "-d", name]).map(|_| ())
+}
+
 fn validate_rel_path(p: &str) -> AppResult<()> {
     let path = Path::new(p);
     if path.is_absolute()
@@ -412,6 +678,145 @@ mod tests {
         assert!(validate_rel_path("../x").is_err());
         assert!(validate_rel_path("--output=x").is_err());
         assert!(validate_rel_path("src/a.rs").is_ok());
+    }
+
+    fn init_repo(r: &Path) {
+        git(r, &["init", "-q", "-b", "main"]).unwrap();
+        git(r, &["config", "user.email", "t@example.com"]).unwrap();
+        git(r, &["config", "user.name", "T"]).unwrap();
+        git(r, &["config", "commit.gpgsign", "false"]).unwrap();
+    }
+
+    #[test]
+    fn changes_commit_and_merge_workflow() {
+        if version().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let r = &dir.path().join("repo");
+        std::fs::create_dir(r).unwrap();
+        init_repo(r);
+        // Stage / unstage before the first commit (no HEAD yet).
+        std::fs::write(
+            r.join("a.txt"),
+            "1
+",
+        )
+        .unwrap();
+        stage(r, &["a.txt".into()]).unwrap();
+        unstage(r, &["a.txt".into()]).unwrap();
+        assert!(commit(r, "nothing").is_err(), "nothing staged");
+        stage(r, &["a.txt".into()]).unwrap();
+        assert!(commit(r, "  ").is_err(), "empty message");
+        let h = commit(r, "init").unwrap();
+        assert_eq!(h.len(), 40);
+        assert!(stage(r, &["../x".into()]).is_err());
+        assert!(stage(r, &[]).is_err());
+
+        // Untracked file shown as an added file; discard refuses untracked, restores tracked.
+        std::fs::write(
+            r.join("new.txt"),
+            "hello
+world
+",
+        )
+        .unwrap();
+        let d = untracked_diff(r, "new.txt").unwrap();
+        assert!(d.contains("+hello") && d.contains("+world") && d.contains("@@ -0,0 +1,2 @@"));
+        assert!(discard(r, "new.txt").is_err());
+        assert!(r.join("new.txt").exists());
+        std::fs::write(
+            r.join("a.txt"),
+            "changed
+",
+        )
+        .unwrap();
+        discard(r, "a.txt").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(r.join("a.txt")).unwrap().trim(),
+            "1"
+        );
+        std::fs::remove_file(r.join("new.txt")).unwrap();
+
+        // Worktree on its own branch, a commit there, then the proposed merge.
+        let wt = dir.path().join("wt");
+        worktree_add(r, &wt, "dcp/feature", true, Some("main")).unwrap();
+        let info = merge_info(r, &wt, "dcp/feature", "main").unwrap();
+        assert_eq!(info.ahead, 0);
+        assert!(!info.blockers.is_empty(), "nothing to merge yet");
+        std::fs::write(
+            wt.join("b.txt"),
+            "b
+",
+        )
+        .unwrap();
+        let info = merge_info(r, &wt, "dcp/feature", "main").unwrap();
+        assert_eq!(
+            info.worktree_untracked, 1,
+            "untracked files are reported, not merged"
+        );
+        stage(&wt, &["b.txt".into()]).unwrap();
+        let info = merge_info(r, &wt, "dcp/feature", "main").unwrap();
+        assert!(
+            info.blockers
+                .iter()
+                .any(|b| b.contains("worktree has uncommitted"))
+        );
+        commit(&wt, "add b").unwrap();
+        let info = merge_info(r, &wt, "dcp/feature", "main").unwrap();
+        assert_eq!((info.ahead, info.behind), (1, 0));
+        assert_eq!(info.commits[0].subject, "add b");
+        assert!(info.stat.contains("b.txt"));
+        assert!(info.blockers.is_empty(), "{:?}", info.blockers);
+        // A dirty main folder blocks the merge.
+        std::fs::write(
+            r.join("a.txt"),
+            "dirty
+",
+        )
+        .unwrap();
+        assert!(merge(r, &wt, "dcp/feature", "main").is_err());
+        discard(r, "a.txt").unwrap();
+        match merge(r, &wt, "dcp/feature", "main").unwrap() {
+            MergeOutcome::Merged { hash } => assert_eq!(hash.len(), 40),
+            o => panic!("{o:?}"),
+        }
+        assert!(r.join("b.txt").exists());
+        assert!(log(r, 1).unwrap()[0].subject.contains("Merge branch"));
+
+        // Conflict: aborted, base unchanged, files reported.
+        std::fs::write(
+            wt.join("a.txt"),
+            "from branch
+",
+        )
+        .unwrap();
+        stage(&wt, &["a.txt".into()]).unwrap();
+        commit(&wt, "branch edit").unwrap();
+        std::fs::write(
+            r.join("a.txt"),
+            "from main
+",
+        )
+        .unwrap();
+        stage(r, &["a.txt".into()]).unwrap();
+        commit(r, "main edit").unwrap();
+        let before = git(r, &["rev-parse", "HEAD"]).unwrap();
+        match merge(r, &wt, "dcp/feature", "main").unwrap() {
+            MergeOutcome::Conflict { files, .. } => assert_eq!(files, vec!["a.txt".to_string()]),
+            o => panic!("{o:?}"),
+        }
+        assert_eq!(git(r, &["rev-parse", "HEAD"]).unwrap(), before);
+        assert!(
+            status(r).unwrap().clean,
+            "merge aborted, nothing left behind"
+        );
+        assert!(git(r, &["rev-parse", "--verify", "-q", "MERGE_HEAD"]).is_err());
+
+        // branch -d refuses an unmerged branch (never -D).
+        worktree_remove(r, &wt).unwrap();
+        assert!(branch_delete(r, "dcp/feature").is_err());
+        assert!(branch_exists(r, "dcp/feature"));
     }
 
     #[test]

@@ -1,14 +1,15 @@
-import { Columns2, Grid2x2, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
+import { Columns2, FolderGit2, Grid2x2, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ProviderMark, StatusBadge } from "../components/badges";
+import { WorktreeDialog } from "../components/git/WorktreeDialog";
 import { QueuePanel } from "../components/sessions/QueuePanel";
 import { MuteButton, SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
 import { TerminalView } from "../components/terminal/TerminalView";
 import { Button, ConfirmDialog, EmptyState, IconButton, Tooltip } from "../components/ui";
 import { api } from "../lib/api";
 import type { Session } from "../lib/types";
-import { cn, sessionLifecycle } from "../lib/utils";
+import { cn, samePath, sessionLifecycle } from "../lib/utils";
 import { selectSessionsSorted, useApp, type Layout } from "../stores/app";
 
 function PanePicker({ pane }: { pane: number }) {
@@ -65,6 +66,48 @@ function NotLive({ session }: { session: Session }) {
 }
 
 /** Ended session: its last saved terminal output (read-only) under a compact action bar. */
+/**
+ * End of a session that worked in its own worktree: proposes reviewing and merging its branch
+ * (never done automatically — the dialog asks for confirmation at every step).
+ */
+function WorktreeEndBanner({ session }: { session: Session }) {
+  const [state, setState] = useState<{ branch: string | null; dirty: number } | null>(null);
+  const [open, setOpen] = useState(false);
+  const { projectId, worktreePath } = session;
+  useEffect(() => {
+    setState(null);
+    if (!projectId || !worktreePath) return;
+    let cancelled = false;
+    api
+      .gitOverview(projectId)
+      .then((o) => {
+        const wt = o.worktrees.find((w) => !w.isMain && samePath(w.path, worktreePath));
+        if (!wt || cancelled) return;
+        return api.gitOverview(projectId, worktreePath).then((w) => {
+          if (!cancelled) setState({ branch: wt.branch, dirty: w.status?.files.length ?? 0 });
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [projectId, worktreePath, open]);
+  if (!state || !projectId || !worktreePath) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-accent/5 px-3 py-1.5 text-xs text-fg-muted">
+      <FolderGit2 className="size-3.5 text-accent" />
+      <span>
+        This session worked on its own branch <b className="font-mono text-fg">{state.branch ?? "detached"}</b>
+        {state.dirty > 0 ? ` — ${state.dirty} uncommitted change${state.dirty === 1 ? "" : "s"}` : ""}.
+      </span>
+      <Button size="sm" variant="secondary" className="ml-auto" onClick={() => setOpen(true)}>
+        Review & merge…
+      </Button>
+      {open && <WorktreeDialog projectId={projectId} worktree={worktreePath} sessionLive={session.live} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
+
 function EndedView({ session }: { session: Session }) {
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
@@ -159,8 +202,11 @@ function PaneView({ index }: { index: number }) {
             )}
           </Group>
         ) : (
-          <div className="h-full bg-bg">
-            <EndedView session={session} />
+          <div className="flex h-full flex-col bg-bg">
+            <WorktreeEndBanner session={session} />
+            <div className="min-h-0 flex-1">
+              <EndedView session={session} />
+            </div>
           </div>
         )}
       </div>

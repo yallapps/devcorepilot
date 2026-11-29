@@ -239,6 +239,31 @@ export interface Commit {
   subject: string;
 }
 
+/** What merging a worktree branch into its base would do, as reported by git (A.6). */
+export interface MergeInfo {
+  branch: string;
+  base: string;
+  ahead: number;
+  behind: number;
+  commits: Commit[];
+  stat: string;
+  worktreeClean: boolean;
+  worktreeUntracked: number;
+  mainPath: string;
+  mainBranch: string | null;
+  mainClean: boolean;
+  blockers: string[];
+}
+
+export type MergeOutcome =
+  | { result: "merged"; hash: string }
+  | { result: "conflict"; files: string[]; message: string };
+
+export interface WorktreeRemoved {
+  branchDeleted: boolean;
+  branchMessage: string | null;
+}
+
 export interface PromptTemplate {
   id: string;
   title: string;

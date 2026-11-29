@@ -109,7 +109,7 @@ milliseconds. The server rejects connections without the per-launch random token
 - Every command validates inputs (ids, paths must be existing directories registered as projects,
   git refs validated against a safe charset, no shell interpolation — processes are spawned with argv arrays).
 - No telemetry. No secrets read or stored: providers keep their own auth.
-- Destructive git actions (checkout with dirty tree, worktree removal) require explicit confirmation flags.
+- Git writes (stage, commit, discard one file, merge, worktree removal, `branch -d`) are single-purpose commands run only after a confirmation in the UI (TD-024): no `--force`, no `-D`, no `--no-verify`, no push; a conflicting merge is aborted. Checkout refuses a dirty tree.
 
 ## 8. Frontend
 
