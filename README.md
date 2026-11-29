@@ -9,7 +9,8 @@ OpenAI Codex CLI sessions in integrated terminals, tracks their status through t
 documented events, and keeps your sessions, projects, Git worktrees, prompts and project memory
 organized — with no account and no cloud backend.
 
-Security model and how to report a vulnerability: [`SECURITY.md`](SECURITY.md).
+Download: [yallapps.github.io/devcorepilot](https://yallapps.github.io/devcorepilot/) · Security model and how to report a
+vulnerability: [`SECURITY.md`](SECURITY.md) · [Code signing policy](#code-signing-policy).
 
 ## Features (v0.1)
 
@@ -111,7 +112,26 @@ the UI is driven end to end without touching your real data.
 
 No telemetry, no account, no upload. Data lives in the OS app-data folder
 (`com.yallapps.devcorepilot`). DevCorePilot never reads provider credentials — it only checks
-whether they exist.
+whether they exist. The only network request DevCorePilot makes itself is the optional update check
+(github.com), off until the user agrees. Full policy:
+[yallapps.github.io/devcorepilot/privacy](https://yallapps.github.io/devcorepilot/privacy/).
+
+## Code signing policy
+
+Windows installers are intended to be signed through the [SignPath Foundation](https://signpath.org)
+free code signing program for open-source projects (application pending). Until then the installer
+is not code-signed; update packages are always signed with the project's own key and verified by the
+app before installation (see [`docs/RELEASE.md`](docs/RELEASE.md)).
+
+- Builds are produced only by the public GitHub Actions workflow
+  [`.github/workflows/release.yml`](.github/workflows/release.yml) from tagged commits of this
+  repository; no locally built binary is ever released or signed.
+- Committers and reviewers: members of the [YallApps](https://github.com/yallapps) GitHub organization.
+- Approvers (release signing): owners of the [YallApps](https://github.com/yallapps) GitHub organization.
+- Every release is approved manually before it is published.
+- Privacy: this program does not transfer any information to other networked systems unless
+  specifically requested by the user or the person installing or operating it; the optional update
+  check is described in the [privacy policy](https://yallapps.github.io/devcorepilot/privacy/).
 
 ## License
 

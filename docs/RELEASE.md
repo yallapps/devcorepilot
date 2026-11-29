@@ -56,6 +56,28 @@ SmartScreen warns on first download. Options:
   Trusted Signing).
 - The Microsoft Store (MSIX, signed by the Store) — roadmap R.2.
 
+### SignPath integration (once the application is accepted)
+
+SignPath signs files produced by GitHub-hosted runners of this public repository (origin verified by
+GitHub itself). The update signature must be computed on the **final, signed** installer, because
+Authenticode signing changes the file. The release job then becomes:
+
+1. `npx tauri build --bundles nsis` without the update signature (no `TAURI_SIGNING_*` here).
+2. `actions/upload-artifact` of the installer (`archive: false`), then
+   `signpath/github-action-submit-signing-request@v3` (`api-token` secret `SIGNPATH_API_TOKEN`,
+   `organization-id`, `project-slug`, `signing-policy-slug`, `skip-decompress: true`,
+   `output-artifact-directory`); an approver (organization owner) approves the request in SignPath.
+3. `npx tauri signer sign` on the signed installer (secrets `TAURI_SIGNING_PRIVATE_KEY*`) → `.sig`.
+4. Write `latest.json` (version, `windows-x86_64` and `windows-x86_64-nsis` → signature + download
+   URL) and `SHA256SUMS.txt`, then create the draft release with `gh release create --draft`.
+
+The installer is signed; the application executable inside it is not (signing it too requires signing
+during the build, before the installer is made). Requirements to keep: every team member uses MFA on
+GitHub and SignPath; the product name and version stay identical across builds; each release is
+approved manually; the "Code signing policy" section of the README, linked from the download page and
+release notes, carries the attribution "Free code signing provided by SignPath.io, certificate by
+SignPath Foundation" once signing is active.
+
 ### macOS (when re-enabled)
 Requires an Apple Developer ID Application certificate and notarization; `tauri-action` reads
 `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY`, `APPLE_ID`,

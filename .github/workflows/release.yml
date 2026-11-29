@@ -52,6 +52,8 @@ jobs:
             - The installer is not code-signed yet: Windows SmartScreen may show "Windows protected your PC" → More info → Run anyway.
             - Check the file against `SHA256SUMS.txt`.
             - Updates: once installed, DevCorePilot can update itself (opt-in in the app); update packages are signed by YallApps and verified before installation.
+
+            Code signing policy: https://github.com/yallapps/devcorepilot#code-signing-policy
           releaseDraft: true
           prerelease: false
           includeUpdaterJson: true
