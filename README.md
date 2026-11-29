@@ -13,9 +13,9 @@ organized — with no account and no cloud backend.
 
 | Area | What you get |
 |---|---|
-| Agents | Auto-detection of Claude Code and Codex (path, version, credentials presence), custom executable paths, extra launch arguments (permission-bypass flags are refused) |
+| Agents | Auto-detection of Claude Code, Codex, Gemini CLI and OpenCode (path, version, credentials presence), custom executable paths, extra launch arguments (permission-bypass flags are refused) |
 | Sessions | Real CLI processes in PTYs (ConPTY / openpty), several at once, names, projects, search & filters, archive, history |
-| Status | Working / Needs input / Ready / Stopped / Failed — **measured** from documented hooks (Claude Code) and `notify` (Codex), otherwise explicitly marked *estimated* |
+| Status | Working / Needs input / Ready / Stopped / Failed — **measured** from documented hooks (Claude Code, Gemini CLI), `notify` (Codex) and plugin events (OpenCode), otherwise explicitly marked *estimated* |
 | Persistence | Sessions survive closing and quitting the app (detached session host), saved terminal output for ended sessions, optional restore after a reboot and launch at login; SQLite with versioned migrations and pre-migration backup; crash reconciliation |
 | Resume | `claude --resume <id>` (id pre-assigned with `--session-id`), `codex resume <id>` (id captured from the session) |
 | Outside sessions | Lists Claude conversations running in other terminals and recent Claude / Codex history; resume, copy (fork) or take over (confirmed) |
@@ -26,7 +26,7 @@ organized — with no account and no cloud backend.
 | Prompt queue | Queue, reorder, edit; **turn-end delivery** for Claude Code (and Codex with its optional hooks) through the documented Stop hook — nothing is typed; otherwise "Type next now" (never typed unattended — TD-021 / TD-023); broadcast and scheduled prompts are delivered at the next turn end |
 | Organization | Groups and sub-groups, pinning, colors, session templates, Ctrl/⌘+K command palette with full-text search in conversations and memory, export to Markdown / PDF, open in VS Code / Cursor / Windsurf / Zed, queue a prompt in several sessions, scheduled prompts |
 | Prompt library | Categories, tags, favorites, `{{variables}}`, project templates |
-| Handoff | Editable Claude ⇄ Codex handoff package built only from observable data |
+| Handoff | Editable handoff package between any two agents built only from observable data |
 | AI memory (opt-in) | Session summaries written by your own CLI after explicit consent, searchable (FTS5), editable, offered to new sessions, local MCP server for agents, catch-up of past sessions |
 | Project memory | Architecture, conventions, decisions, dependencies, issues, instructions — edit, export, delete |
 | Secrets | API tokens and other values in the OS keychain (Credential Manager / Keychain / Secret Service), per project or global, injected as environment variables into new sessions — never in clear, never in logs |
@@ -36,7 +36,7 @@ organized — with no account and no cloud backend.
 
 ## Requirements
 
-- Claude Code and/or Codex CLI installed and signed in with their own official login.
+- At least one of Claude Code, Codex CLI, Gemini CLI or OpenCode (1.x) installed and signed in with their own official login.
 - Git (for Git features).
 - Windows 10 1809+ / macOS 11+ / Ubuntu 22.04+ (WebKitGTK 4.1).
 

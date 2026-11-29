@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { ProviderId, Session, SessionColor, SessionStatus } from "./types";
+import type { AgentId, ProviderId, Session, SessionColor, SessionStatus } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -46,8 +46,13 @@ export function formatDuration(totalSecs: number): string {
 export const providerMeta: Record<ProviderId, { label: string; short: string; color: string }> = {
   "claude-code": { label: "Claude Code", short: "Claude", color: "var(--claude)" },
   codex: { label: "Codex", short: "Codex", color: "var(--codex)" },
+  gemini: { label: "Gemini CLI", short: "Gemini", color: "var(--gemini)" },
+  opencode: { label: "OpenCode", short: "OpenCode", color: "var(--opencode)" },
   shell: { label: "Terminal", short: "Terminal", color: "var(--fg-muted)" },
 };
+
+/** Every coding agent DevCorePilot supports, in display order (terminals are not agents). */
+export const AGENTS: AgentId[] = ["claude-code", "codex", "gemini", "opencode"];
 
 export const statusMeta: Record<SessionStatus, { label: string; color: string; pulse?: boolean }> = {
   starting: { label: "Starting", color: "var(--info)", pulse: true },

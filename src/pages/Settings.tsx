@@ -184,6 +184,8 @@ export function SettingsPage() {
           <div className="space-y-6">
             <div><div className="mb-2 text-xs font-medium text-fg-muted">Claude Code</div><ProviderSetup id="claude-code" /></div>
             <div><div className="mb-2 text-xs font-medium text-fg-muted">Codex</div><ProviderSetup id="codex" /><div className="mt-3"><CodexHooksSetting /></div></div>
+            <div><div className="mb-2 text-xs font-medium text-fg-muted">Gemini CLI</div><ProviderSetup id="gemini" /></div>
+            <div><div className="mb-2 text-xs font-medium text-fg-muted">OpenCode</div><ProviderSetup id="opencode" /></div>
           </div>
         </Section>
 

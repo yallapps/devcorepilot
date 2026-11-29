@@ -1,6 +1,6 @@
 // Mirrors of the Rust DTOs (src-tauri/src). Keep in sync.
 
-export type ProviderId = "claude-code" | "codex" | "shell";
+export type ProviderId = "claude-code" | "codex" | "gemini" | "opencode" | "shell";
 /** The coding agents (a "shell" session is a plain terminal). */
 export type AgentId = Exclude<ProviderId, "shell">;
 

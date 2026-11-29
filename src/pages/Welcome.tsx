@@ -2,8 +2,7 @@ import { motion } from "framer-motion";
 import { CheckCircle2, FolderPlus, Loader2, Rocket, XCircle } from "lucide-react";
 import { ProviderMark } from "../components/badges";
 import { Button, Card } from "../components/ui";
-import type { ProviderId } from "../lib/types";
-import { providerMeta } from "../lib/utils";
+import { AGENTS, providerMeta } from "../lib/utils";
 import { useApp } from "../stores/app";
 import { pickAndAddProject } from "./Projects";
 
@@ -23,7 +22,7 @@ function Step({ n, title, done, children }: { n: number; title: string; done: bo
 
 export function WelcomePage() {
   const { detections, detecting, projects, navigate, openNewSession, setSetting } = useApp();
-  const anyInstalled = (["claude-code", "codex"] as ProviderId[]).some((p) => detections[p]?.installed);
+  const anyInstalled = AGENTS.some((p) => detections[p]?.installed);
   const finish = (then: () => void) => {
     void setSetting("onboarding.completed", true);
     then();
@@ -39,7 +38,7 @@ export function WelcomePage() {
         <div className="space-y-3">
           <Step n={1} title="Detect your coding agents" done={anyInstalled}>
             <div className="space-y-2">
-              {(["claude-code", "codex"] as ProviderId[]).map((p) => {
+              {AGENTS.map((p) => {
                 const d = detections[p];
                 return (
                   <div key={p} className="flex items-center gap-3 rounded-md border border-border bg-bg-subtle px-3 py-2">

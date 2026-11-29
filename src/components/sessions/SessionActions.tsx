@@ -228,7 +228,7 @@ export function SessionMenu({ session }: { session: Session }) {
           </MenuItem>
           {session.provider !== "shell" && (
             <MenuItem onSelect={() => setHandoff(true)}>
-              <ArrowRightLeft /> Hand off to {session.provider === "codex" ? "Claude Code" : "Codex"}…
+              <ArrowRightLeft /> Hand off to another agent…
             </MenuItem>
           )}
           {lc === "orphaned" && (

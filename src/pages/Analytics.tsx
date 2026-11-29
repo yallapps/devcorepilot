@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Card, EmptyState, PageHeader, SectionTitle, Select, Spinner } from "../components/ui";
 import { api, errorMessage, onUsageUpdated } from "../lib/api";
 import type { CostBucket, ProviderId, UsageReport, UsageSummary } from "../lib/types";
-import { formatDuration, providerMeta } from "../lib/utils";
+import { AGENTS, formatDuration, providerMeta } from "../lib/utils";
 
 function Metric({ label, value, note }: { label: string; value: string; note: string }) {
   return (
@@ -83,7 +83,7 @@ export function AnalyticsPage() {
                   <span>{dayKeys[dayKeys.length - 1]}</span>
                 </div>
                 <div className="mt-3 flex gap-4 text-[11px] text-fg-muted">
-                  {(["claude-code", "codex"] as ProviderId[]).map((p) => (
+                  {AGENTS.map((p) => (
                     <span key={p} className="flex items-center gap-1.5"><span className="size-2 rounded-sm" style={{ background: providerMeta[p].color }} />{providerMeta[p].label}</span>
                   ))}
                 </div>

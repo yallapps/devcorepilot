@@ -554,7 +554,9 @@ impl SessionManager {
             .and_then(|v| v.as_bool())
             .unwrap_or(true);
         // AI memory (opt-in with consent): offered to new sessions only, MCP search for all.
+        // Only Claude Code has a documented option to add it to the system prompt.
         let memory_context = (include_memory
+            && provider == ProviderId::ClaudeCode
             && matches!(mode, LaunchMode::New)
             && crate::memory::inject_enabled(&self.db))
         .then(|| {

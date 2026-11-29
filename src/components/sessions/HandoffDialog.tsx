@@ -2,14 +2,14 @@ import { ArrowRightLeft, Info } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { ProviderId, Session } from "../../lib/types";
-import { providerMeta } from "../../lib/utils";
+import { AGENTS, providerMeta } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { Button, Dialog, Label, Select, Spinner, Textarea } from "../ui";
 
 /** Cross-agent handoff: the user reviews and edits the package before anything is sent. */
 export function HandoffDialog({ session, onClose }: { session: Session; onClose: () => void }) {
   const { upsertSession, openInWorkspace, toast, detections } = useApp();
-  const [target, setTarget] = useState<ProviderId>(session.provider === "codex" ? "claude-code" : "codex");
+  const [target, setTarget] = useState<ProviderId>(session.provider === "claude-code" ? "codex" : "claude-code");
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,8 +69,7 @@ export function HandoffDialog({ session, onClose }: { session: Session; onClose:
       <div className="mb-3 w-56">
         <Label>Target agent</Label>
         <Select value={target} onChange={(e) => setTarget(e.target.value as ProviderId)}>
-          <option value="claude-code">Claude Code</option>
-          <option value="codex">Codex</option>
+          {AGENTS.filter((p) => p !== session.provider).map((p) => <option key={p} value={p}>{providerMeta[p].label}</option>)}
         </Select>
         {!installed && <div className="mt-1 text-xs text-danger">{providerMeta[target].label} is not installed.</div>}
       </div>

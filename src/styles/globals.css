@@ -26,6 +26,8 @@
   --info: #5aa9ff;
   --claude: #e08a5f;
   --codex: #4fd1b5;
+  --gemini: #7aa2ff;
+  --opencode: #d9b36c;
   --shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.35);
   --term-bg: #0a0c10;
   color-scheme: dark;
@@ -52,6 +54,8 @@
   --info: #2f7fe0;
   --claude: #c8693c;
   --codex: #0f9e80;
+  --gemini: #3466d6;
+  --opencode: #98701c;
   --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 6px 20px rgb(16 24 40 / 0.06);
   --term-bg: #fbfbfc;
   color-scheme: light;
@@ -77,6 +81,8 @@
   --color-info: var(--info);
   --color-claude: var(--claude);
   --color-codex: var(--codex);
+  --color-gemini: var(--gemini);
+  --color-opencode: var(--opencode);
   --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --shadow-panel: var(--shadow);

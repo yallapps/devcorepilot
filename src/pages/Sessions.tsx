@@ -6,7 +6,7 @@ import { BroadcastDialog, flattenGroups } from "../components/sessions/OrganizeD
 import { Button, Card, Dialog, EmptyState, IconButton, Input, PageHeader, Select } from "../components/ui";
 import { api, errorMessage } from "../lib/api";
 import type { ProviderId, Session, SessionGroup, SessionStatus } from "../lib/types";
-import { providerMeta, SESSION_COLORS } from "../lib/utils";
+import { AGENTS, providerMeta, SESSION_COLORS } from "../lib/utils";
 import { useApp } from "../stores/app";
 
 type StatusFilter = "all" | "live" | "needs_input" | "resumable" | "failed" | "archived";
@@ -78,8 +78,8 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
         {!provider && (
           <Select className="w-40" value={prov} onChange={(e) => setProv(e.target.value as ProviderId | "")} aria-label="Provider">
             <option value="">All agents</option>
-            <option value="claude-code">Claude Code</option>
-            <option value="codex">Codex</option>
+            {AGENTS.map((p) => <option key={p} value={p}>{providerMeta[p].label}</option>)}
+            <option value="shell">Terminals</option>
           </Select>
         )}
         {!projectId && (

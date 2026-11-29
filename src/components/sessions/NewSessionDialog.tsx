@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
 import { secretsFor } from "../SecretsSettings";
-import { basename, cn, providerMeta, samePath } from "../../lib/utils";
+import { AGENTS, basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
 import { Button, Dialog, Input, Label, Select, Textarea } from "../ui";
@@ -36,7 +36,7 @@ export function NewSessionDialog() {
   useEffect(() => {
     if (!newSessionOpen) return;
     const installed = (p: ProviderId) => detections[p]?.installed;
-    setProvider(d.provider ?? (installed("claude-code") || !installed("codex") ? "claude-code" : "codex"));
+    setProvider(d.provider ?? AGENTS.find((p) => installed(p)) ?? "claude-code");
     setProjectId(d.projectId ?? projects[0]?.id ?? "");
     setWorktree(d.worktreePath ?? "");
     setName(d.name ?? "");
@@ -145,7 +145,7 @@ export function NewSessionDialog() {
         cwd: wt || undefined,
         name: name.trim() || undefined,
         initialPrompt: isShell ? undefined : prompt.trim() || undefined,
-        includeMemory: isShell ? false : memory ? includeMemory : undefined,
+        includeMemory: provider !== "claude-code" ? false : memory ? includeMemory : undefined,
         shell: isShell ? shellId : undefined,
       });
       const groupId = templates.find((x) => x.id === templateId)?.groupId;
@@ -192,7 +192,7 @@ export function NewSessionDialog() {
         <div>
           <Label>Agent or terminal</Label>
           <div className="grid grid-cols-3 gap-2">
-            {(["claude-code", "codex", "shell"] as ProviderId[]).map((p) => {
+            {([...AGENTS, "shell"] as ProviderId[]).map((p) => {
               const dd = p === "shell" ? undefined : detections[p];
               return (
                 <button
@@ -307,7 +307,7 @@ export function NewSessionDialog() {
             <Textarea rows={3} value={prompt} maxLength={20000} placeholder="What should the agent work on?" onChange={(e) => setPrompt(e.target.value)} />
           </div>
         )}
-        {memory && !isShell && (
+        {memory && provider === "claude-code" && (
           <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeMemory} onChange={(e) => setIncludeMemory(e.target.checked)} aria-label="Include memory" />

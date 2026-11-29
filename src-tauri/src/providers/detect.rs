@@ -97,6 +97,9 @@ pub fn spawn_target(exe: &Path) -> (PathBuf, Vec<String>) {
     if let Some((node, script)) = parse_npm_shim(exe) {
         return (node, vec![script.to_string_lossy().into_owned()]);
     }
+    if let Some(native) = parse_native_shim(exe) {
+        return (native, vec![]);
+    }
     let comspec = std::env::var_os("ComSpec")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("cmd.exe"));
@@ -128,6 +131,24 @@ pub fn parse_npm_shim(shim: &Path) -> Option<(PathBuf, PathBuf)> {
         which::which("node").ok()?
     };
     Some((node, script))
+}
+
+/// npm shim of a package whose bin is a native executable (e.g. `opencode-ai`):
+/// `"%dp0%\node_modules\…\opencode.exe" %*`. Returns that executable (never `node.exe`).
+pub fn parse_native_shim(shim: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(shim).ok()?;
+    let dir = shim.parent()?;
+    let marker = "\"%dp0%\\";
+    text.match_indices(marker).find_map(|(i, _)| {
+        let rest = &text[i + marker.len()..];
+        let rel = &rest[..rest.find('"')?];
+        let lower = rel.to_ascii_lowercase();
+        if !lower.ends_with(".exe") || lower == "node.exe" || !lower.starts_with("node_modules") {
+            return None;
+        }
+        let p = dir.join(rel.replace('\\', std::path::MAIN_SEPARATOR_STR));
+        p.is_file().then_some(p)
+    })
 }
 
 /// Run `<exe> --version` with a timeout.
@@ -249,5 +270,28 @@ mod tests {
         let (node, script) = parse_npm_shim(&shim).unwrap();
         assert!(node.ends_with("node.exe"));
         assert!(script.ends_with("codex.js"));
+        assert!(
+            parse_native_shim(&shim).is_none(),
+            "node.exe is not the target"
+        );
+    }
+
+    #[test]
+    fn native_npm_shim_runs_the_executable_directly() {
+        let dir = tempfile::tempdir().unwrap();
+        let bin = dir.path().join("node_modules/opencode-ai/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("opencode.exe"), "").unwrap();
+        let shim = dir.path().join("opencode.cmd");
+        // Layout of the opencode-ai 1.19.6 shim.
+        std::fs::write(
+            &shim,
+            "@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\opencode-ai\\bin\\opencode.exe\"   %*\r\n",
+        )
+        .unwrap();
+        assert!(parse_npm_shim(&shim).is_none());
+        let (program, args) = spawn_target(&shim);
+        assert!(program.ends_with("opencode.exe"));
+        assert!(args.is_empty());
     }
 }

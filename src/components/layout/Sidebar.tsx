@@ -13,7 +13,7 @@ import {
   SquareTerminal,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { cn, SESSION_COLORS } from "../../lib/utils";
+import { AGENTS, cn, providerMeta, SESSION_COLORS } from "../../lib/utils";
 import { selectSessionsSorted, useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
@@ -109,8 +109,9 @@ export function Sidebar() {
         <NavItem collapsed={collapsed} icon={<SquareTerminal />} label="Workspace" active={is(route, "workspace")} onClick={() => navigate({ name: "workspace" })} count={live.length} />
         <NavItem collapsed={collapsed} icon={<FolderGit2 />} label="Projects" active={is(route, "projects") || is(route, "project")} onClick={() => navigate({ name: "projects" })} />
         <NavItem collapsed={collapsed} icon={<Layers />} label="All Sessions" active={is(route, "sessions", (r) => r.name === "sessions" && !r.provider)} onClick={() => navigate({ name: "sessions" })} />
-        <NavItem collapsed={collapsed} icon={<ProviderMark provider="claude-code" size={16} />} label="Claude Code" active={is(route, "provider", (r) => r.name === "provider" && r.id === "claude-code")} onClick={() => navigate({ name: "provider", id: "claude-code" })} count={countBy("claude-code")} />
-        <NavItem collapsed={collapsed} icon={<ProviderMark provider="codex" size={16} />} label="Codex" active={is(route, "provider", (r) => r.name === "provider" && r.id === "codex")} onClick={() => navigate({ name: "provider", id: "codex" })} count={countBy("codex")} />
+        {AGENTS.map((p) => (
+          <NavItem key={p} collapsed={collapsed} icon={<ProviderMark provider={p} size={16} />} label={providerMeta[p].label} active={is(route, "provider", (r) => r.name === "provider" && r.id === p)} onClick={() => navigate({ name: "provider", id: p })} count={countBy(p)} />
+        ))}
         <NavItem collapsed={collapsed} icon={<BookText />} label="Prompt Library" active={is(route, "prompts")} onClick={() => navigate({ name: "prompts" })} />
         <NavItem collapsed={collapsed} icon={<Brain />} label="Memory" active={is(route, "memory")} onClick={() => navigate({ name: "memory" })} />
         <NavItem collapsed={collapsed} icon={<BarChart3 />} label="Usage Analytics" active={is(route, "analytics")} onClick={() => navigate({ name: "analytics" })} />

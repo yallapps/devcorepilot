@@ -36,6 +36,21 @@ describe("NewSessionDialog — terminal", () => {
     });
   });
 
+  it("offers every agent and starts Gemini CLI with its prompt, without memory text", async () => {
+    render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
+    for (const label of ["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Terminal"]) {
+      expect(await screen.findByRole("button", { name: new RegExp(label) })).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: /Gemini CLI/ }));
+    fireEvent.change(screen.getByPlaceholderText("What should the agent work on?"), { target: { value: "fix the build" } });
+    fireEvent.click(screen.getByRole("button", { name: /Launch Gemini/ }));
+    await waitFor(() =>
+      expect(api.sessionCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ provider: "gemini", initialPrompt: "fix the build", includeMemory: false }),
+      ),
+    );
+  });
+
   it("starts the chosen shell, without prompt or memory", async () => {
     render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
     fireEvent.click(await screen.findByRole("button", { name: /Terminal/ }));

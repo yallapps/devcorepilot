@@ -1,11 +1,14 @@
 //! Provider-independent agent abstraction.
 //!
 //! The generic session manager only knows about [`AgentProvider`], [`LaunchSpec`] and
-//! [`AgentSignal`]. Everything CLI-specific lives in the adapters (`claude.rs`, `codex.rs`).
+//! [`AgentSignal`]. Everything CLI-specific lives in the adapters (`claude.rs`, `codex.rs`, `gemini.rs`,
+//! `opencode.rs`).
 
 pub mod claude;
 pub mod codex;
 pub mod detect;
+pub mod gemini;
+pub mod opencode;
 pub mod shell;
 
 use crate::error::AppResult;
@@ -18,18 +21,29 @@ pub enum ProviderId {
     ClaudeCode,
     #[serde(rename = "codex")]
     Codex,
+    #[serde(rename = "gemini")]
+    Gemini,
+    #[serde(rename = "opencode")]
+    OpenCode,
     /// A plain shell terminal (B.5): not an agent, not part of `ALL`.
     #[serde(rename = "shell")]
     Shell,
 }
 
 impl ProviderId {
-    pub const ALL: [ProviderId; 2] = [ProviderId::ClaudeCode, ProviderId::Codex];
+    pub const ALL: [ProviderId; 4] = [
+        ProviderId::ClaudeCode,
+        ProviderId::Codex,
+        ProviderId::Gemini,
+        ProviderId::OpenCode,
+    ];
 
     pub fn as_str(&self) -> &'static str {
         match self {
             ProviderId::ClaudeCode => "claude-code",
             ProviderId::Codex => "codex",
+            ProviderId::Gemini => "gemini",
+            ProviderId::OpenCode => "opencode",
             ProviderId::Shell => "shell",
         }
     }
@@ -38,6 +52,8 @@ impl ProviderId {
         match s {
             "claude-code" => Some(ProviderId::ClaudeCode),
             "codex" => Some(ProviderId::Codex),
+            "gemini" => Some(ProviderId::Gemini),
+            "opencode" => Some(ProviderId::OpenCode),
             "shell" => Some(ProviderId::Shell),
             _ => None,
         }
@@ -237,6 +253,8 @@ pub fn provider(id: ProviderId) -> &'static dyn AgentProvider {
     match id {
         ProviderId::ClaudeCode => &claude::ClaudeCodeAdapter,
         ProviderId::Codex => &codex::CodexAdapter,
+        ProviderId::Gemini => &gemini::GeminiAdapter,
+        ProviderId::OpenCode => &opencode::OpenCodeAdapter,
         ProviderId::Shell => &shell::ShellAdapter,
     }
 }

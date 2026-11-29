@@ -2,6 +2,8 @@ import type { ProviderId, Session } from "../lib/types";
 import { cn, providerMeta, sessionLifecycle, statusMeta } from "../lib/utils";
 import { Tooltip } from "./ui";
 
+const providerMark: Record<ProviderId, string> = { "claude-code": "C", codex: "X", gemini: "G", opencode: "O", shell: "$" };
+
 export function ProviderMark({ provider, size = 18 }: { provider: ProviderId; size?: number }) {
   const m = providerMeta[provider];
   return (
@@ -17,7 +19,7 @@ export function ProviderMark({ provider, size = 18 }: { provider: ProviderId; si
         boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${m.color} 30%, transparent)`,
       }}
     >
-      {provider === "claude-code" ? "C" : provider === "codex" ? "X" : "$"}
+      {providerMark[provider]}
     </span>
   );
 }

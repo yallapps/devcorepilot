@@ -117,15 +117,43 @@ export function ProviderSetup({ id }: { id: ProviderId }) {
       <Card className="p-4 lg:col-span-2">
         <SectionTitle>Supported capabilities</SectionTitle>
         <div className="grid gap-x-6 sm:grid-cols-2">
-          <Check ok={caps.resume} label="Resume stopped sessions" detail={id === "claude-code" ? "claude --resume <session-id>" : "codex resume <SESSION_ID>"} />
-          <Check ok={caps.preassignedSessionId} label="Session id known at launch" detail={caps.preassignedSessionId ? "--session-id <uuid>" : "Captured from the turn-complete notification, or from the session file (best effort)"} />
-          <Check ok={caps.preciseStatus} label="Precise status (working / needs input / ready)" detail={caps.preciseStatus ? "Documented hooks injected per session via --settings" : "Only turn completion is reported; other states are estimated"} />
-          <Check ok={caps.permissionRequestEvent} label="Permission request notifications" detail={caps.permissionRequestEvent ? "PermissionRequest / Notification hooks" : "Install DevCorePilot's Codex hooks below, then trust them in Codex (/hooks)"} />
+          <Check ok={caps.resume} label="Resume stopped sessions" detail={capDetails[id]?.resume} />
+          <Check ok={caps.preassignedSessionId} label="Session id known at launch" detail={capDetails[id]?.id} />
+          <Check ok={caps.preciseStatus} label="Precise status (working / needs input / ready)" detail={capDetails[id]?.status} />
+          <Check ok={caps.permissionRequestEvent} label="Permission request notifications" detail={capDetails[id]?.permission} />
         </div>
       </Card>
     </div>
   );
 }
+
+/** How each capability is obtained, per agent (documented options and events only). */
+const capDetails: Partial<Record<ProviderId, { resume: string; id: string; status: string; permission: string }>> = {
+  "claude-code": {
+    resume: "claude --resume <session-id>",
+    id: "--session-id <uuid>",
+    status: "Documented hooks injected per session via --settings",
+    permission: "PermissionRequest / Notification hooks",
+  },
+  codex: {
+    resume: "codex resume <SESSION_ID>",
+    id: "Captured from the turn-complete notification, or from the session file (best effort)",
+    status: "Only turn completion is reported; other states are estimated",
+    permission: "Install DevCorePilot's Codex hooks below, then trust them in Codex (/hooks)",
+  },
+  gemini: {
+    resume: "gemini --resume <session-id>",
+    id: "Reported by the SessionStart hook",
+    status: "Documented hooks, through a settings file for this session only (GEMINI_CLI_SYSTEM_SETTINGS_PATH)",
+    permission: "Notification hook (ToolPermission)",
+  },
+  opencode: {
+    resume: "opencode --session <id> (copy: --fork)",
+    id: "Reported by DevCorePilot's plugin once the first message is sent",
+    status: "Documented plugin events (session.status / session.idle), plugin loaded for this session only",
+    permission: "permission.updated event (observed only, never answered)",
+  },
+};
 
 export function ProviderPage({ id }: { id: ProviderId }) {
   const { providers, openNewSession, detections } = useApp();

@@ -3,8 +3,7 @@ import { AlertTriangle, ArrowRight, FolderPlus, Plus } from "lucide-react";
 import { ProviderMark } from "../components/badges";
 import { SessionRow } from "../components/sessions/SessionCard";
 import { Button, Card, EmptyState, PageHeader, SectionTitle } from "../components/ui";
-import type { ProviderId } from "../lib/types";
-import { providerMeta, relativeTime, sessionLifecycle } from "../lib/utils";
+import { AGENTS, providerMeta, relativeTime, sessionLifecycle } from "../lib/utils";
 import { selectSessionsSorted, useApp } from "../stores/app";
 
 function Stat({ label, value, hint, color }: { label: string; value: number | string; hint?: string; color?: string }) {
@@ -59,7 +58,7 @@ export function Dashboard() {
         )}
 
         <div className="grid gap-3 md:grid-cols-2">
-          {(["claude-code", "codex"] as ProviderId[]).map((p) => {
+          {AGENTS.map((p) => {
             const d = detections[p];
             const count = live.filter((s) => s.provider === p).length;
             return (

@@ -208,7 +208,7 @@ export function SessionDetails({ session }: { session: Session }) {
         <Row label="Project">{project?.name ?? "—"}</Row>
         <Row label="Directory" copy={session.cwd}>{session.cwd}</Row>
         <Row label={session.provider === "shell" ? "Shell" : "Session id"} copy={session.providerSessionId ?? undefined}>
-          {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" ? "captured after first turn" : "—")}
+          {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" || session.provider === "opencode" ? "captured after first turn" : session.provider === "gemini" ? "captured at start" : "—")}
         </Row>
         {session.pid != null && <Row label="PID">{session.pid}</Row>}
         <Row label="Created">{new Date(session.createdAt).toLocaleString()}</Row>

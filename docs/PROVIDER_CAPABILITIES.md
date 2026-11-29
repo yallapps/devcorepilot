@@ -16,6 +16,8 @@ depends on a provider must be traceable to a row in this document.
 |---|---|---|---|
 | Claude Code | `claude` | 2.1.332 | https://code.claude.com/docs/en/setup |
 | OpenAI Codex CLI | `codex` | 0.159.0 | https://learn.chatgpt.com/docs/cli |
+| Google Gemini CLI | `gemini` | docs read for 0.71 (not yet installed on the reference machine) | https://github.com/google-gemini/gemini-cli |
+| OpenCode | `opencode` | docs read for 1.19.6 (not yet installed on the reference machine) | https://opencode.ai/v1/docs |
 
 ## Claude Code
 
@@ -64,6 +66,54 @@ depends on a provider must be traceable to a row in this document.
 **Consequences for DevCorePilot (v0.1)**
 - Codex status is **estimated**: process alive + PTY activity → *Working*; `agent-turn-complete` notify → *Ready* (measured); process exit → *Stopped/Failed* (measured). Approval prompts cannot be detected without trusted hooks, so the prompt queue never auto-sends to a Codex session unless its last measured event is a turn completion.
 - Installing DevCorePilot hooks into `~/.codex/hooks.json` is an **opt-in** setting (Settings › Agents › Codex, TD-025), never silent; the user trusts them in Codex (`/hooks`).
+
+## Google Gemini CLI (B.1, from the official docs — live check pending)
+
+Source: github.com/google-gemini/gemini-cli `docs/` (cli/cli-reference.md, cli/session-management.md,
+hooks/reference.md, reference/configuration.md, cli/trusted-folders.md), read 2026-11-29.
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Interactive session in a PTY | `gemini` with cwd = project | Documented |
+| First prompt, staying interactive | `-i, --prompt-interactive <prompt>` | Documented |
+| Resume | `--resume <session UUID>` (also `latest` / index); sessions are per project (`~/.gemini/tmp/<project_hash>/chats/`) | Documented |
+| Pre-assign session id | — | Unsupported (id reported by the `SessionStart` hook) |
+| Fork / copy a session | — | Unsupported (checkpoints exist inside a session only) |
+| Per-invocation hooks | `GEMINI_CLI_SYSTEM_SETTINGS_PATH` → generated copy of the administrator's system settings (kept as is) + DevCorePilot hook entries appended + memory MCP server. User settings are never modified. If the existing system settings are not plain JSON, nothing is injected (status estimated). | Documented (the variable); merging of hook lists across layers is not specified → live check |
+| Status: working | `BeforeAgent` (carries `prompt`), `AfterTool` | Documented |
+| Status: waiting for permission | `Notification` with `notification_type = ToolPermission` | Documented |
+| Status: ready | `AfterAgent` (carries `prompt_response`); `SessionStart` | Documented |
+| Hook payload | stdin JSON: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, `timestamp` + event fields; stdout must be JSON or empty | Documented |
+| Folder trust | dialog "Trust folder / parent / Don't trust" when enabled; `--skip-trust` / `GEMINI_CLI_TRUST_WORKSPACE` exist | Documented — **never used** by DevCorePilot (the user answers) |
+| Project hook trust | project hooks are fingerprinted and warned about when new or changed | Documented — DevCorePilot's hooks are in the system layer, not the project |
+| MCP servers | `mcpServers.<name>.{command,args,env}` (off in untrusted folders) | Documented |
+| Credentials | `GEMINI_API_KEY`, `GOOGLE_API_KEY` (+ Vertex variables), `.gemini/.env`; cached Google login (`~/.gemini/oauth_creds.json`, observed name, presence only) | Documented / Observed |
+| Turn-end delivery of queued prompts | `AfterAgent` decision semantics are not documented precisely enough | Not used (queue: "Type next now") |
+| Session memory summary | no documented way to question a copy of a session without writing to it | Not used |
+
+## OpenCode 1.x (B.1, from the official docs — live check pending)
+
+Source: opencode.ai/v1/docs (cli, config, plugins, permissions, mcp-servers, troubleshooting) and the
+published `@opencode-ai/sdk` / `@opencode-ai/plugin` types at tag v1.19.6, read 2026-11-29.
+**OpenCode 2** (`@opencode/cli`, no Windows packages) changed the CLI, plugin and config formats and
+is not supported yet.
+
+| Capability | Mechanism | Status |
+|---|---|---|
+| Interactive session in a PTY | `opencode` with cwd = project | Documented |
+| First prompt | `--prompt <text>` | Documented |
+| Resume / copy | `--session <id>`; `--session <id> --fork` | Documented |
+| Pre-assign session id | — | Unsupported (id reported by the plugin, `properties.sessionID`) |
+| Per-invocation events | plugin `devcorepilot.js` in `<data>/opencode/plugins/`, given as `OPENCODE_CONFIG_DIR` (an extra directory loaded after the user's own; skipped if the user already sets this variable). It observes events and forwards them over the local hook server; it never uses `permission.ask` | Documented (plugins, `OPENCODE_CONFIG_DIR`); event shapes from the published SDK types |
+| Status: working | `chat.message` hook (user prompt), `session.status` = `busy` / `retry`, `permission.replied` | Documented |
+| Status: waiting for permission | `permission.updated` | Documented |
+| Status: ready | `session.idle` (turn complete), `session.status` = `idle` | Documented |
+| Errors | `session.error` (error name only) | Documented |
+| Sub-agent sessions | `session.created` with `info.parentID` → that session's events are ignored | Documented (SDK types) |
+| MCP servers | `OPENCODE_CONFIG_CONTENT` = `{"mcp":{"devcorepilot-memory":{"type":"local","command":[…]}}}` (merged; skipped if the user sets the variable) | Documented |
+| Credentials | `~/.local/share/opencode/auth.json` (presence only) | Documented |
+| Default permissions | most actions allowed by default in OpenCode itself; DevCorePilot changes nothing | Documented |
+| Turn-end delivery / memory summary | — | Not used |
 
 ## Findings from live tests (2026-11-28, Windows 11)
 
