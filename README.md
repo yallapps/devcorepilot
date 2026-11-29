@@ -18,6 +18,7 @@ organized — with no account and no cloud backend.
 | Status | Working / Needs input / Ready / Stopped / Failed — **measured** from documented hooks (Claude Code) and `notify` (Codex), otherwise explicitly marked *estimated* |
 | Persistence | Sessions survive closing and quitting the app (detached session host), saved terminal output for ended sessions, optional restore after a reboot and launch at login; SQLite with versioned migrations and pre-migration backup; crash reconciliation |
 | Resume | `claude --resume <id>` (id pre-assigned with `--session-id`), `codex resume <id>` (id captured from the session) |
+| Outside sessions | Lists Claude conversations running in other terminals and recent Claude / Codex history; resume, copy (fork) or take over (confirmed) |
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
 | Git | Branch, status, diff viewer, commit log, safe branch switching, worktree create/remove, same-folder conflict warning |

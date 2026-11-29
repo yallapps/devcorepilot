@@ -14,6 +14,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
 | 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
 | A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
+| A.5 | Sessions started outside DevCorePilot: running Claude sessions (documented), Claude / Codex history (best effort, flagged), resume, copy (fork), confirmed take-over | ✅ (Windows verified live with Claude Code; Codex resume/fork not yet live-verified) |
 | A.2 | AI memory (opt-in, consent): summaries by the user’s CLI, local storage with FTS5 search, edit / pin / delete / notes, offered to new sessions, local MCP server, catch-up of past sessions | ✅ (Windows verified live with Claude Code; Codex summary implemented, not yet live-verified) |
 | A.3 | Usage & quotas: status line capture (chaining the user’s own), permanent quota bar, consumption by session / day / project / model, queue pause at a ceiling | ✅ (Windows verified live with Claude Code; Codex unsupported by provider) |
 
@@ -37,10 +38,10 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 
 Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
 
-1. A.5 Discovery of sessions started elsewhere (`claude agents --json`; Codex best effort, flagged).
+1. A.7 Notifications: sound, per-session mute, grouping, click opens the session.
 2. Opt-in Codex hooks installer (with trust explanation): approval detection and `PostModelRequest` token usage.
 3. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).
-4. A.7 Notifications: sound, per-session mute, grouping, click opens the session.
+4. Live verification of Codex resume / fork of outside sessions.
 5. A.4 Organization: groups, pinning, colors, templates, Ctrl+K, FTS5 search, exports, open in editor, broadcast, scheduled prompts.
 6. A.6 Worktrees end to end (changes panel, confirmed commit, proposed merge).
 7. A.8 Secret vault in the OS keychain.

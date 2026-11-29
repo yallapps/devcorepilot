@@ -1,5 +1,6 @@
 import { Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
+import { ExternalSessions } from "../components/sessions/ExternalSessions";
 import { SessionRow } from "../components/sessions/SessionCard";
 import { Button, Card, EmptyState, Input, PageHeader, Select } from "../components/ui";
 import { api } from "../lib/api";
@@ -99,6 +100,7 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
             list.map((s) => <SessionRow key={s.id} session={s} showProject={!projectId} />)
           )}
         </Card>
+        {!projectId && <ExternalSessions provider={provider} />}
       </div>
     </div>
   );

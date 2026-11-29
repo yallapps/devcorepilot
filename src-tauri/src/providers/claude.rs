@@ -175,6 +175,19 @@ impl AgentProvider for ClaudeCodeAdapter {
                 args.push(id.clone());
                 id.clone()
             }
+            LaunchMode::Fork(id) => {
+                // Documented: `--fork-session` copies the conversation under a new id, which we
+                // pre-assign with `--session-id` so the copy is resumable exactly (verified live).
+                let new_id = ctx.session_id.to_string();
+                uuid::Uuid::parse_str(&new_id)
+                    .map_err(|_| AppError::Validation("session id must be a UUID".into()))?;
+                args.extend(["--resume".into(), id.clone(), "--fork-session".into()]);
+                args.extend(["--session-id".into(), new_id.clone()]);
+                if !ctx.name.trim().is_empty() {
+                    args.extend(["--name".into(), ctx.name.trim().to_string()]);
+                }
+                new_id
+            }
         };
         let mut env = hook_env(ctx, ProviderId::ClaudeCode);
         if let Some(h) = ctx.hook {
@@ -436,6 +449,29 @@ mod tests {
             .build_launch(&ctx(LaunchMode::Resume("abc".into()), None, dir.path()))
             .unwrap();
         assert_eq!(spec.args, vec!["--resume", "abc"]);
+    }
+
+    #[test]
+    fn fork_copies_under_a_preassigned_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let spec = ClaudeCodeAdapter
+            .build_launch(&ctx(LaunchMode::Fork("ext-1".into()), None, dir.path()))
+            .unwrap();
+        assert_eq!(
+            &spec.args[..6],
+            &[
+                "--resume",
+                "ext-1",
+                "--fork-session",
+                "--session-id",
+                "4b6f0a43-8a7b-4f5e-9d61-1d7f8d9b2c11",
+                "--name"
+            ]
+        );
+        assert_eq!(
+            spec.provider_session_id.as_deref(),
+            Some("4b6f0a43-8a7b-4f5e-9d61-1d7f8d9b2c11")
+        );
     }
 
     #[test]

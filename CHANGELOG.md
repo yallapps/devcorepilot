@@ -3,6 +3,11 @@
 ## Unreleased — branch `feat/competitive-parity`
 
 ### Added
+- **Sessions started outside DevCorePilot.** *All sessions › Outside DevCorePilot* lists Claude conversations running
+  in other terminals (`claude agents --json`, documented) and recent Claude / Codex history (read best effort from the
+  providers' files, flagged as such). **Resume** continues a conversation in DevCorePilot; **Copy** opens a fork and
+  leaves the original untouched; a Claude conversation running elsewhere is never resumed twice — **Take over** stops
+  it there (`claude stop` or its process, after confirmation) first.
 - **AI memory between sessions (off by default, explicit consent).** When a session ends, your own CLI writes a
   structured summary (decisions, corrections, tasks, discoveries, preferences) from a throw-away fork of the
   conversation — no tools, nothing saved by the provider (Claude `-p --fork-session --no-session-persistence` with
@@ -36,10 +41,13 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-014 to TD-018 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
+- TD-007 rewritten (session host); TD-014 to TD-019 added. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 61 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP), 24 frontend tests, clippy and rustfmt clean.
+- 67 Rust tests (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery), 25 frontend tests,
+  clippy and rustfmt clean.
+- Discovery: live listing of 46 outside conversations (4 running), refused resume of a running one, resume and copy
+  of test conversations through the host (measured Ready), checked in the UI via CDP.
 - Memory: live Claude Code summary (haiku, ~7 s), MCP server binary queried over stdio, memory quoted by a new session;
   UI via CDP (consent dialog, automatic summary at session end through the host, Memory page, New session preview).
 - Usage: live Claude Code session through the status relay (cost, context, 5h/7d windows captured; compact status line

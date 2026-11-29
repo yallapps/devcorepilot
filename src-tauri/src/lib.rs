@@ -1,9 +1,11 @@
 //! DevCorePilot — The Ultimate AI Coding Workspace (YallApps).
 
 pub mod commands;
+pub mod commands_discovery;
 pub mod commands_features;
 pub mod commands_memory;
 pub mod db;
+pub mod discovery;
 pub mod error;
 pub mod features;
 pub mod git;
@@ -271,6 +273,8 @@ pub fn run() {
             commands_memory::ai_memory_preview,
             commands_memory::ai_memory_summarize,
             commands_memory::ai_memory_backfill,
+            commands_discovery::external_sessions_list,
+            commands_discovery::external_session_open,
             commands_features::handoff_draft,
         ])
         .build(tauri::generate_context!())

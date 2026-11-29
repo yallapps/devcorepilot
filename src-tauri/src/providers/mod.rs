@@ -102,6 +102,8 @@ pub enum LaunchMode {
     New,
     /// Resume the provider session with this id.
     Resume(String),
+    /// Start a new conversation copied from this provider session (the original is untouched).
+    Fork(String),
 }
 
 pub struct LaunchContext<'a> {

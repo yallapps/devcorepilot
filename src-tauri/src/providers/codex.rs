@@ -71,10 +71,18 @@ impl AgentProvider for CodexAdapter {
     fn build_launch(&self, ctx: &LaunchContext) -> AppResult<LaunchSpec> {
         let mut args: Vec<String> = Vec::new();
         let mut provider_session_id = None;
-        if let LaunchMode::Resume(id) = &ctx.mode {
-            args.push("resume".into());
-            args.push(id.clone());
-            provider_session_id = Some(id.clone());
+        match &ctx.mode {
+            LaunchMode::Resume(id) => {
+                args.push("resume".into());
+                args.push(id.clone());
+                provider_session_id = Some(id.clone());
+            }
+            // Documented `codex fork <id>`: the copy's id is discovered like a new session's.
+            LaunchMode::Fork(id) => {
+                args.push("fork".into());
+                args.push(id.clone());
+            }
+            LaunchMode::New => {}
         }
         if let Some(h) = ctx.hook {
             args.push("-c".into());
@@ -374,6 +382,14 @@ mod tests {
             .build_launch(&mk(LaunchMode::Resume("019a".into())))
             .unwrap();
         assert_eq!(&spec.args[..2], &["resume", "019a"]);
+        let spec = CodexAdapter
+            .build_launch(&mk(LaunchMode::Fork("019b".into())))
+            .unwrap();
+        assert_eq!(&spec.args[..2], &["fork", "019b"]);
+        assert!(
+            spec.provider_session_id.is_none(),
+            "the copy's id is discovered later"
+        );
     }
 
     #[test]

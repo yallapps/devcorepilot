@@ -323,3 +323,42 @@ fn statusline_samples_are_recorded_and_ceiling_notifies_once() {
     assert!((r.total_cost_usd - 0.3).abs() < 1e-9);
     mgr.stop(&rec.id).unwrap();
 }
+
+#[test]
+fn import_validates_and_never_duplicates_a_running_conversation() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let cwd = dir.path().to_string_lossy().into_owned();
+    let imp = |psid: &str, cwd: &str, fork: bool| ImportRequest {
+        provider: "codex".into(),
+        provider_session_id: psid.into(),
+        cwd: cwd.into(),
+        name: None,
+        fork,
+        cols: None,
+        rows: None,
+    };
+    assert!(
+        mgr.import_external(imp("../../etc", &cwd, false)).is_err(),
+        "ids are validated"
+    );
+    assert!(mgr.import_external(imp("x y", &cwd, false)).is_err());
+    assert!(
+        mgr.import_external(imp("abc", "C:/does/not/exist", false))
+            .is_err()
+    );
+    // A conversation DevCorePilot already runs is not resumed a second time.
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.db
+        .with(|c| repo::session_set_provider_id(c, &rec.id, "thread-77"))
+        .unwrap();
+    let err = mgr
+        .import_external(imp("thread-77", &cwd, false))
+        .unwrap_err();
+    assert!(err.to_string().contains("already running"), "{err}");
+    mgr.stop(&rec.id).unwrap();
+}

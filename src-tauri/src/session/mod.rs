@@ -93,6 +93,20 @@ pub struct CreateSessionRequest {
 /// Produces a replacement backend after the detached host connection was lost.
 pub type Reconnector = Box<dyn Fn() -> Option<Arc<dyn PtyBackend>> + Send + Sync>;
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRequest {
+    pub provider: String,
+    pub provider_session_id: String,
+    pub cwd: String,
+    pub name: Option<String>,
+    /// Copy the conversation instead of continuing it.
+    #[serde(default)]
+    pub fork: bool,
+    pub cols: Option<u16>,
+    pub rows: Option<u16>,
+}
+
 pub struct SessionManager {
     db: Arc<Database>,
     sink: Arc<dyn SessionSink>,
@@ -316,6 +330,94 @@ impl SessionManager {
         }
     }
 
+    /// Bring a conversation started outside DevCorePilot into a managed session: resume it
+    /// (same conversation) or fork it (a copy, the original stays untouched). Refuses to resume
+    /// a conversation DevCorePilot already manages while it runs.
+    pub fn import_external(self: &Arc<Self>, req: ImportRequest) -> AppResult<SessionRecord> {
+        let provider = ProviderId::parse(&req.provider)
+            .ok_or_else(|| AppError::Validation(format!("unknown provider: {}", req.provider)))?;
+        let psid = req.provider_session_id.trim();
+        if psid.is_empty()
+            || psid.len() > 64
+            || !psid.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        {
+            return Err(AppError::Validation("invalid provider session id".into()));
+        }
+        let cwd = validate_dir(&req.cwd)?;
+        let existing = self.db.with(|c| {
+            Ok(c.query_row(
+                "SELECT id FROM sessions WHERE provider = ?1 AND provider_session_id = ?2 ORDER BY created_at DESC LIMIT 1",
+                rusqlite::params![provider.as_str(), psid],
+                |r| r.get::<_, String>(0),
+            )
+            .ok())
+        })?;
+        if !req.fork
+            && let Some(id) = existing
+        {
+            if self.is_running(&id) {
+                return Err(AppError::Conflict(
+                    "this conversation is already running in DevCorePilot".into(),
+                ));
+            }
+            return self.resume(&id, req.cols, req.rows);
+        }
+        let project = self.db.with(|c| {
+            Ok(repo::project_list(c)?
+                .into_iter()
+                .find(|p| crate::discovery::same_path(&p.path, &cwd.to_string_lossy())))
+        })?;
+        let name = req
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map(|n| n.chars().take(200).collect::<String>())
+            .unwrap_or_else(|| default_name(provider, project.as_ref().map(|p| p.name.as_str())));
+        let id = uuid::Uuid::new_v4().to_string();
+        let rec = self.db.with(|c| {
+            let rec = repo::session_insert(
+                c,
+                &NewSession {
+                    id: &id,
+                    project_id: project.as_ref().map(|p| p.id.as_str()),
+                    provider: provider.as_str(),
+                    name: &name,
+                    cwd: &cwd.to_string_lossy(),
+                    provider_session_id: (!req.fork).then_some(psid),
+                    worktree_path: None,
+                },
+            )?;
+            repo::event_insert(
+                c,
+                &id,
+                if req.fork {
+                    "imported_fork"
+                } else {
+                    "imported"
+                },
+                Some(&format!("external {} session {psid}", provider.as_str())),
+            )?;
+            Ok(rec)
+        })?;
+        let mode = if req.fork {
+            LaunchMode::Fork(psid.to_string())
+        } else {
+            LaunchMode::Resume(psid.to_string())
+        };
+        match self.spawn(&rec, mode, size(req.cols, req.rows), None, false) {
+            Ok(r) => Ok(r),
+            Err(e) => {
+                self.db.with(|c| {
+                    repo::session_mark_ended(c, &id, None, "failed")?;
+                    repo::event_insert(c, &id, "spawn_failed", Some(&e.to_string()))
+                })?;
+                self.emit(&id);
+                Err(e)
+            }
+        }
+    }
+
     /// Relaunch a stopped session through the provider's documented resume mechanism.
     pub fn resume(
         self: &Arc<Self>,
@@ -442,7 +544,11 @@ impl SessionManager {
             stop_requested: AtomicBool::new(false),
         });
         self.running.lock().insert(rec.id.clone(), running);
-        let resumed = matches!(mode, LaunchMode::Resume(_));
+        let launch_kind = match &mode {
+            LaunchMode::New => "started",
+            LaunchMode::Resume(_) => "resumed",
+            LaunchMode::Fork(_) => "forked",
+        };
         self.db.with(|c| {
             repo::session_mark_started(c, &rec.id, None)?;
             repo::session_set_status(c, &rec.id, "starting", "measured", None)?;
@@ -463,7 +569,7 @@ impl SessionManager {
             repo::event_insert(
                 c,
                 &rec.id,
-                if resumed { "resumed" } else { "started" },
+                launch_kind,
                 Some(&format!(
                     "{} (pid {}, {})",
                     program.display(),

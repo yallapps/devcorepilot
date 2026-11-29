@@ -17,6 +17,8 @@ import type {
   Session,
   SessionEvent,
   SessionFilter,
+  ExternalSession,
+  ProviderId,
   AiMemory,
   AiMemoryItem,
   AiMemoryStatus,
@@ -123,6 +125,19 @@ export const api = {
   usageSummary: (days: number) => call<UsageSummary>("usage_summary", { days }),
   usageReport: (days: number) => call<UsageReport>("usage_report", { days }),
   usageQuota: () => call<QuotaView>("usage_quota"),
+
+  // sessions started outside DevCorePilot
+  externalSessionsList: (limit?: number) => call<{ sessions: ExternalSession[]; warnings: string[] }>("external_sessions_list", { limit }),
+  externalSessionOpen: (open: {
+    provider: ProviderId;
+    providerSessionId: string;
+    cwd: string;
+    name?: string;
+    fork?: boolean;
+    takeOver?: boolean;
+    cols?: number;
+    rows?: number;
+  }) => call<Session>("external_session_open", { open }),
 
   // AI memory (opt-in, explicit consent)
   aiMemoryStatus: () => call<AiMemoryStatus>("ai_memory_status"),

@@ -138,3 +138,15 @@ discovery of sessions started elsewhere; attaching to a Claude background sessio
 | F9 | `--mcp-config <configs...>` is **variadic**: placed before the positional prompt it swallows it (`Error: Input must be provided…`, exit 1). | Always passed as `--mcp-config=<file>`. |
 | F10 | Summaries of a session resumed in the user's project also see the session's system context (memory files, policies) and may restate it. | The summary prompt restricts the summary to the user/assistant exchange; items are bounded and editable. |
 | F11 | Claude Code's own auto-memory may record facts stated in test prompts (it saved a fictional "decision" during a live test). | Live tests use prompts explicitly marked as tests; the polluted entry was removed. |
+
+## Sessions started outside DevCorePilot (Lot A.5, verified live 2026-11-29)
+
+| Use | Mechanism | Status |
+|---|---|---|
+| Claude conversations running now | `claude agents --json` (pid, cwd, kind, startedAt, sessionId, name, status) | Documented — used. Live: 4 running interactive sessions listed with idle/busy |
+| Claude history | `<config>/projects/<dir>/<session-id>.jsonl`: only `customTitle`, `cwd` and the first non-sidechain user text, from the first 256 KB | Location documented, format internal — **best effort, flagged in the UI** |
+| Codex history | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`: `session_meta` + first `user_message` | Observed — **best effort, flagged** |
+| Continue an outside conversation | Claude `--resume <id>`, Codex `resume <id>` | Documented — used (refused while Claude lists it as running) |
+| Copy an outside conversation | Claude `--resume <id> --fork-session --session-id <new uuid>` (new id honoured, verified live); Codex `fork <id>` (id discovered like a new session) | Documented — used |
+| Take over a conversation running elsewhere | Background: `claude stop <id>` (documented). Interactive: terminate the PID listed by `claude agents --json` after checking it is still that agent, only after explicit confirmation | Used, guarded |
+| Codex sessions running elsewhere | No documented listing | Unsupported — the UI asks the user to make sure it is closed before resuming |

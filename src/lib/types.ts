@@ -312,6 +312,25 @@ export interface BackfillProgress {
   stoppedReason: string | null;
 }
 
+/** A conversation started outside DevCorePilot (Lot A.5). */
+export interface ExternalSession {
+  provider: ProviderId;
+  providerSessionId: string;
+  cwd: string | null;
+  title: string | null;
+  firstPrompt: string | null;
+  updatedAt: string | null;
+  /** Running right now elsewhere (Claude: `claude agents --json`). */
+  active: boolean;
+  pid: number | null;
+  kind: string | null;
+  status: string | null;
+  /** "documented" = CLI output; "best-effort" = read from the provider's files. */
+  confidence: "documented" | "best-effort";
+  source: string;
+  projectId: string | null;
+}
+
 export interface UsageReport {
   totalCostUsd: number;
   byDay: CostBucket[];
