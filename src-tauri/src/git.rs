@@ -350,12 +350,55 @@ pub fn worktree_add(
     git(repo, &args).map(|_| ())
 }
 
+/// Whether two paths name the same folder. Spelling first (separators, trailing slash, case on
+/// Windows), then the real location on disk: git reports resolved paths, while the same folder can
+/// be reached through a symlink (macOS `/var` → `/private/var`) or an 8.3 short name on Windows
+/// (`C:\Users\RUNNER~1`).
+pub fn same_location(a: &str, b: &str) -> bool {
+    fn spelled(s: &str) -> String {
+        let s = s.replace('\\', "/");
+        let s = s.trim_end_matches('/');
+        let s = s.strip_prefix("//?/").unwrap_or(s);
+        if cfg!(windows) {
+            s.to_lowercase()
+        } else {
+            s.to_string()
+        }
+    }
+    if spelled(a) == spelled(b) {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => spelled(&x.to_string_lossy()) == spelled(&y.to_string_lossy()),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod same_location_tests {
+    #[test]
+    fn same_folder_spelled_differently_or_reached_another_way() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let p = dir.path().to_string_lossy().into_owned();
+        assert!(super::same_location(&p, &format!("{p}/")));
+        // Same place on disk, different spelling: resolved through the file system.
+        let around = dir.path().join("sub").join("..");
+        assert!(super::same_location(&p, &around.to_string_lossy()));
+        let real = std::fs::canonicalize(dir.path()).unwrap();
+        assert!(super::same_location(&p, &real.to_string_lossy()));
+        assert!(!super::same_location(
+            &p,
+            &dir.path().join("sub").to_string_lossy()
+        ));
+    }
+}
+
 /// Remove a worktree. Git itself refuses when it has modifications; we never pass --force.
 pub fn worktree_remove(repo: &Path, target: &Path) -> AppResult<()> {
     let list = worktrees(repo)?;
-    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    let t = norm(&target.to_string_lossy());
-    match list.iter().find(|w| norm(&w.path) == t) {
+    let t = target.to_string_lossy();
+    match list.iter().find(|w| same_location(&w.path, &t)) {
         None => Err(AppError::NotFound(
             "worktree not found in this repository".into(),
         )),

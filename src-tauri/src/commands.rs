@@ -575,11 +575,10 @@ fn authorize_repo(
     match worktree {
         None => Ok(root),
         Some(w) => {
-            let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
-            let wanted = norm(w);
+            let wanted = w;
             git::worktrees(&root)?
                 .into_iter()
-                .find(|x| norm(&x.path) == wanted)
+                .find(|x| crate::git::same_location(&x.path, wanted))
                 .map(|x| PathBuf::from(x.path))
                 .ok_or_else(|| {
                     AppError::Validation("path is not a worktree of this project".into())
@@ -722,7 +721,6 @@ pub async fn git_worktree_remove(
     let st = state.inner().clone();
     blocking(move || {
         let root = authorize_repo(&st, &project_id, None)?;
-        let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
         let live = st.db.with(|c| {
             repo::session_list(
                 c,
@@ -734,7 +732,7 @@ pub async fn git_worktree_remove(
         })?;
         if live
             .iter()
-            .any(|s| st.sessions.is_running(&s.id) && norm(&s.cwd) == norm(&path))
+            .any(|s| st.sessions.is_running(&s.id) && crate::git::same_location(&s.cwd, &path))
         {
             return Err(AppError::Conflict(
                 "a running session uses this worktree".into(),
@@ -742,7 +740,7 @@ pub async fn git_worktree_remove(
         }
         let branch = git::worktrees(&root)?
             .into_iter()
-            .find(|w| norm(&w.path) == norm(&path))
+            .find(|w| crate::git::same_location(&w.path, &path))
             .and_then(|w| w.branch);
         git::worktree_remove(&root, Path::new(&path))?;
         st.db.with(|c| {
@@ -839,8 +837,7 @@ fn worktree_merge_target(
 ) -> AppResult<(PathBuf, PathBuf, String, String)> {
     let root = authorize_repo(st, project_id, None)?;
     let wt = authorize_repo(st, project_id, Some(worktree))?;
-    let norm = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    if norm(&root.to_string_lossy()) == norm(&wt.to_string_lossy()) {
+    if crate::git::same_location(&root.to_string_lossy(), &wt.to_string_lossy()) {
         return Err(AppError::Validation(
             "this is the main folder, not a worktree".into(),
         ));
@@ -857,7 +854,7 @@ fn worktree_merge_target(
         let mut found = None;
         for row in rows {
             let (p, b) = row?;
-            if norm(&p) == norm(worktree) {
+            if crate::git::same_location(&p, worktree) {
                 found = b;
             }
         }

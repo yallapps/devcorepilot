@@ -39,8 +39,8 @@ fn setup(script: &str) -> (Arc<SessionManager>, Arc<TestSink>, tempfile::TempDir
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(crate::providers::test_agent_copy(&exe)),
-                extra_args: args,
+                custom_path: Some(crate::providers::test_agent(&exe, &args).0),
+                extra_args: crate::providers::test_agent(&exe, &args).1,
                 enabled: true,
             },
         )

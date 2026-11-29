@@ -257,8 +257,8 @@ fn new_ui_readopts_running_session_and_records_exit() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(crate::providers::test_agent_copy(&exe)),
-                extra_args: args,
+                custom_path: Some(crate::providers::test_agent(&exe, &args).0),
+                extra_args: crate::providers::test_agent(&exe, &args).1,
                 enabled: true,
             },
         )
@@ -357,8 +357,8 @@ fn exit_while_ui_closed_is_recorded_without_notification() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(crate::providers::test_agent_copy(&exe)),
-                extra_args: args,
+                custom_path: Some(crate::providers::test_agent(&exe, &args).0),
+                extra_args: crate::providers::test_agent(&exe, &args).1,
                 enabled: true,
             },
         )
@@ -430,8 +430,8 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
             c,
             &ProviderConfig {
                 provider: "codex".into(),
-                custom_path: Some(crate::providers::test_agent_copy(&exe)),
-                extra_args: args,
+                custom_path: Some(crate::providers::test_agent(&exe, &args).0),
+                extra_args: crate::providers::test_agent(&exe, &args).1,
                 enabled: true,
             },
         )

@@ -379,6 +379,33 @@ pub fn test_agent_copy(real: &str) -> String {
     dest.to_string_lossy().into_owned()
 }
 
+/// A fake agent for tests: `(custom executable, extra arguments)` that runs `exe args…` whatever
+/// options the Codex adapter puts in front. Windows: a copy of the shell named `codex.exe` (cmd
+/// ignores the leading options). Unix: an executable `codex` script that ignores its arguments.
+#[cfg(test)]
+pub fn test_agent(exe: &str, args: &[String]) -> (String, Vec<String>) {
+    if cfg!(windows) {
+        return (test_agent_copy(exe), args.to_vec());
+    }
+    let dir = std::env::temp_dir()
+        .join(format!("dcp-test-agents-{}", std::process::id()))
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    std::fs::create_dir_all(&dir).unwrap();
+    let q = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+    let line: Vec<String> = std::iter::once(exe)
+        .chain(args.iter().map(String::as_str))
+        .map(q)
+        .collect();
+    let file = dir.join("codex");
+    std::fs::write(&file, format!("#!/bin/sh\nexec {}\n", line.join(" "))).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    (file.to_string_lossy().into_owned(), vec![])
+}
+
 #[cfg(test)]
 mod launch_config_tests {
     use super::*;
