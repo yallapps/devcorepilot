@@ -12,7 +12,7 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 3 | Multi-session, persistence, resume, status, search, notifications, tray/hide | ✅ (Windows verified live) |
 | 4 | Split view, git integration, worktrees, prompt library, prompt queue | ✅ |
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
-| 6 | Tests, CI matrix, packaging, release automation | 🟡 local Windows preview verified 2026-11-29 (unsigned NSIS / MSI from `tauri build`; installed per user; Claude session with measured hooks through the installed host, quit → relaunch re-attach, host idle exit); workflows not yet run on GitHub (no remote yet — target org `yallapps`); signing not configured |
+| 6 | Tests, CI matrix, packaging, release automation | 🟡 local Windows preview verified 2026-11-29 (unsigned NSIS / MSI from `tauri build`; installed per user; Claude session with measured hooks through the installed host, quit → relaunch re-attach, host idle exit); published at github.com/yallapps/devcorepilot (GPL-3.0); CI green on Windows, macOS and Ubuntu (2026-11-29: build, typecheck, frontend and Rust tests incl. real PTYs and the session host); release workflow not run yet (no tag); signing not configured |
 | B.7 | Security: independent review of the attack surface, per-session hook tokens, refusal of auto-approval options in any spelling (saved and at launch), safe `cmd.exe` fallback, pre-auth limits on local servers, private data folder, git `core.fsmonitor` off, project status lines never run, `opener` scope, dependency audit (SQLite CVE fixed), `SECURITY.md` | ✅ (tests + live: refused configs through the real IPC, Claude session with measured hooks through the session host using the per-session token) |
 | B.9 | Interface in English and French: language setting (system / English / Français) applied immediately, about 930 messages, notifications and tray menu in the same language, dates and numbers in the interface language | ✅ (typecheck + key/placeholder completeness test + live via the real UI: French everywhere checked, persistence across reload, back to English, native side updated) |
 | R.1 | Signed automatic updates: Tauri updater plugin, update packages signed with a project key (the app refuses unsigned ones), check at launch and periodically, “Restart to update” never while a session is working (sessions re-attach through the session host), opt-out in Settings; release workflow publishes the signed update manifest | ⏳ |
@@ -55,8 +55,8 @@ Prioritized plan:
 3. Live verification of Codex resume / fork of outside sessions.
 4. Manual check: clicking a notification banner opens its session (Windows, macOS, Linux).
 5. B.1 live check with Gemini CLI and OpenCode installed and signed in, B.4 Linux validated, then B.2/B.3/B.6; B.8 proposal only.
-6. Publication on the `yallapps` GitHub org (private source + public `devcorepilot-releases`, or public source: user’s choice), then R.1 signed automatic updates and R.2 Microsoft Store; a privacy policy page on yallapps.github.io.
-7. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
+6. First release from github.com/yallapps/devcorepilot (tag → release workflow), SignPath code signing request (open-source program), then R.1 signed automatic updates and R.2 Microsoft Store. Done: public repository (GPL-3.0), page and privacy policy on yallapps.github.io/devcorepilot.
+7. Manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
 
 ## Technical risks
 
