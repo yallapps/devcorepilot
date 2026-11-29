@@ -2,7 +2,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
-import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, Worktree } from "../../lib/types";
+import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
 import { secretsFor } from "../SecretsSettings";
 import { basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
@@ -62,7 +62,19 @@ export function NewSessionDialog() {
     () => Object.values(sessions).filter((s) => s.live && cwd && samePath(s.cwd, cwd)),
     [sessions, cwd],
   );
-  const det = detections[provider];
+  const isShell = provider === "shell";
+  const det = isShell ? undefined : detections[provider];
+
+  // Plain terminals (B.5): shells installed on this computer.
+  const [shells, setShells] = useState<ShellInfo[]>([]);
+  const [shellId, setShellId] = useState("");
+  useEffect(() => {
+    if (!newSessionOpen) return;
+    api.shellsList().then((v) => {
+      setShells(v);
+      setShellId((cur) => (cur && v.some((s) => s.id === cur) ? cur : v.find((s) => s.default)?.id ?? v[0]?.id ?? ""));
+    }, () => setShells([]));
+  }, [newSessionOpen]);
 
   // Session templates (folder, agent, name, first prompt, group).
   const [templates, setTemplates] = useState<SessionTemplate[]>([]);
@@ -132,8 +144,9 @@ export function NewSessionDialog() {
         worktreePath: wt || undefined,
         cwd: wt || undefined,
         name: name.trim() || undefined,
-        initialPrompt: prompt.trim() || undefined,
-        includeMemory: memory ? includeMemory : undefined,
+        initialPrompt: isShell ? undefined : prompt.trim() || undefined,
+        includeMemory: isShell ? false : memory ? includeMemory : undefined,
+        shell: isShell ? shellId : undefined,
       });
       const groupId = templates.find((x) => x.id === templateId)?.groupId;
       upsertSession(groupId ? { ...(await api.sessionSetGroup(s.id, groupId).catch(() => s)), live: true } : s);
@@ -151,14 +164,14 @@ export function NewSessionDialog() {
       open={newSessionOpen}
       onOpenChange={(o) => !o && closeNewSession()}
       title="New coding session"
-      description="Launches the real agent CLI in an integrated terminal."
+      description={provider === "shell" ? "Opens a shell in an integrated terminal." : "Launches the real agent CLI in an integrated terminal."}
       width="max-w-xl"
       footer={
         <>
           <Button variant="ghost" onClick={closeNewSession}>
             Cancel
           </Button>
-          <Button variant="primary" loading={busy} disabled={!project || det?.installed === false} onClick={launch}>
+          <Button variant="primary" loading={busy} disabled={!project || det?.installed === false || (isShell && !shellId)} onClick={launch}>
             <Rocket /> Launch {providerMeta[provider].short}
           </Button>
         </>
@@ -177,10 +190,10 @@ export function NewSessionDialog() {
           </div>
         )}
         <div>
-          <Label>Agent</Label>
-          <div className="grid grid-cols-2 gap-2">
-            {(["claude-code", "codex"] as ProviderId[]).map((p) => {
-              const dd = detections[p];
+          <Label>Agent or terminal</Label>
+          <div className="grid grid-cols-3 gap-2">
+            {(["claude-code", "codex", "shell"] as ProviderId[]).map((p) => {
+              const dd = p === "shell" ? undefined : detections[p];
               return (
                 <button
                   key={p}
@@ -194,13 +207,28 @@ export function NewSessionDialog() {
                   <div className="min-w-0">
                     <div className="text-[13px] font-medium">{providerMeta[p].label}</div>
                     <div className={cn("truncate text-[11px]", dd?.installed === false ? "text-danger" : "text-fg-subtle")}>
-                      {dd == null ? "Detecting…" : dd.installed ? `v${dd.version}` : "Not installed"}
+                      {p === "shell" ? "Plain shell" : dd == null ? "Detecting…" : dd.installed ? `v${dd.version}` : "Not installed"}
                     </div>
                   </div>
                 </button>
               );
             })}
           </div>
+          {isShell && (
+            <div className="mt-2">
+              <Select value={shellId} aria-label="Shell" onChange={(e) => setShellId(e.target.value)}>
+                {shells.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                    {s.default ? " (default)" : ""}
+                  </option>
+                ))}
+              </Select>
+              <p className="mt-1 text-[11px] text-fg-subtle">
+                A terminal has no agent events: DevCorePilot only shows whether it is running and how it ended.
+              </p>
+            </div>
+          )}
           {det?.installed === false && (
             <div className="mt-2 text-xs text-fg-muted">
               {providerMeta[provider].label} was not found.{" "}
@@ -273,11 +301,13 @@ export function NewSessionDialog() {
           <Label hint="optional">Session name</Label>
           <Input value={name} maxLength={200} placeholder="e.g. Refactor auth middleware" onChange={(e) => setName(e.target.value)} />
         </div>
-        <div>
-          <Label hint="optional — sent as the agent's first prompt">Initial prompt</Label>
-          <Textarea rows={3} value={prompt} maxLength={20000} placeholder="What should the agent work on?" onChange={(e) => setPrompt(e.target.value)} />
-        </div>
-        {memory && (
+        {!isShell && (
+          <div>
+            <Label hint="optional — sent as the agent's first prompt">Initial prompt</Label>
+            <Textarea rows={3} value={prompt} maxLength={20000} placeholder="What should the agent work on?" onChange={(e) => setPrompt(e.target.value)} />
+          </div>
+        )}
+        {memory && !isShell && (
           <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={includeMemory} onChange={(e) => setIncludeMemory(e.target.checked)} aria-label="Include memory" />

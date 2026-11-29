@@ -55,7 +55,7 @@ function NotLive({ session }: { session: Session }) {
       action={
         lc === "resumable" ? (
           <Button variant="primary" loading={busy} onClick={async () => { setBusy(true); await cmd.resume(session); setBusy(false); }}>
-            <RotateCcw /> Resume session
+            <RotateCcw /> {session.provider === "shell" ? "Open a new shell" : "Resume session"}
           </Button>
         ) : lc === "orphaned" ? (
           <Button variant="outline" onClick={() => void cmd.killOrphan(session)}>Terminate process</Button>
@@ -133,7 +133,7 @@ function EndedView({ session }: { session: Session }) {
         </span>
         {lc === "resumable" && (
           <Button size="sm" variant="primary" className="ml-auto" loading={busy} onClick={async () => { setBusy(true); await cmd.resume(session); setBusy(false); }}>
-            <RotateCcw /> Resume session
+            <RotateCcw /> {session.provider === "shell" ? "Open a new shell" : "Resume session"}
           </Button>
         )}
       </div>
@@ -165,9 +165,11 @@ function PaneView({ index }: { index: number }) {
             <span className="truncate text-xs font-medium">{session.name}</span>
             <StatusBadge session={session} />
             <div className="ml-auto flex items-center">
-              <IconButton label={queueOpen ? "Hide prompt queue" : "Prompt queue"} onClick={() => setQueueOpen((v) => !v)} className={queueOpen ? "text-accent" : undefined}>
-                <ListOrdered />
-              </IconButton>
+              {session.provider !== "shell" && (
+                <IconButton label={queueOpen ? "Hide prompt queue" : "Prompt queue"} onClick={() => setQueueOpen((v) => !v)} className={queueOpen ? "text-accent" : undefined}>
+                  <ListOrdered />
+                </IconButton>
+              )}
               {session.live && (
                 <IconButton label="Stop session" onClick={() => setConfirmStop(true)}>
                   <Square />
@@ -192,7 +194,7 @@ function PaneView({ index }: { index: number }) {
             <Panel defaultSize="70" minSize="25">
               <TerminalView sessionId={session.id} live={session.live} focused={active} onFocus={() => setActivePane(index)} />
             </Panel>
-            {queueOpen && (
+            {queueOpen && session.provider !== "shell" && (
               <>
                 <Separator className="h-1 bg-border transition-colors hover:bg-accent" />
                 <Panel defaultSize="30" minSize="15">

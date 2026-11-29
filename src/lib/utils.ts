@@ -46,6 +46,7 @@ export function formatDuration(totalSecs: number): string {
 export const providerMeta: Record<ProviderId, { label: string; short: string; color: string }> = {
   "claude-code": { label: "Claude Code", short: "Claude", color: "var(--claude)" },
   codex: { label: "Codex", short: "Codex", color: "var(--codex)" },
+  shell: { label: "Terminal", short: "Terminal", color: "var(--fg-muted)" },
 };
 
 export const statusMeta: Record<SessionStatus, { label: string; color: string; pulse?: boolean }> = {
@@ -62,7 +63,8 @@ export const statusMeta: Record<SessionStatus, { label: string; color: string; p
 export function sessionLifecycle(s: Session): "live" | "orphaned" | "resumable" | "historical" {
   if (s.live) return "live";
   if (s.pid != null && !s.endedAt) return "orphaned";
-  if (s.providerSessionId) return "resumable";
+  // A terminal can always be reopened (a new shell in the same folder).
+  if (s.providerSessionId || s.provider === "shell") return "resumable";
   return "historical";
 }
 

@@ -290,6 +290,7 @@ pub fn run() {
             commands::codex_hooks_install,
             commands::codex_hooks_uninstall,
             commands::secrets_list,
+            commands::shells_list,
             commands::secret_save,
             commands::secret_delete,
             commands_features::prompts_list,

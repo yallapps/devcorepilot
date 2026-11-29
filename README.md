@@ -19,6 +19,7 @@ organized — with no account and no cloud backend.
 | Persistence | Sessions survive closing and quitting the app (detached session host), saved terminal output for ended sessions, optional restore after a reboot and launch at login; SQLite with versioned migrations and pre-migration backup; crash reconciliation |
 | Resume | `claude --resume <id>` (id pre-assigned with `--session-id`), `codex resume <id>` (id captured from the session) |
 | Outside sessions | Lists Claude conversations running in other terminals and recent Claude / Codex history; resume, copy (fork) or take over (confirmed) |
+| Plain terminals | PowerShell, PowerShell 7, cmd, WSL, Git Bash (Windows); bash, zsh, fish, sh (macOS / Linux) as sessions next to the agents — measured running / exit only, kept alive by the session host |
 | Terminal | xterm.js, resize, ANSI colors, scrollback, search, copy/paste, clickable links |
 | Workspace | Single / two / four resizable panels mixing providers; details panel with Git, activity timeline |
 | Git | Branch, status, diff viewer, commit log, safe branch switching, same-folder conflict warning; **worktrees end to end**: start a session on its own branch, review changes file by file, stage and commit after confirmation, merge into the base at the end (confirmed, `--no-ff`, cancelled on conflict), remove the worktree (never forced) |
@@ -93,8 +94,7 @@ the UI is driven end to end without touching your real data.
 - **Claude hooks require workspace trust.** In a folder Claude Code has not trusted yet, the trust
   dialog appears in the terminal; statuses are estimated until you accept it. A new worktree is a new folder for
   Claude Code, so it asks again there.
-- Plain shell terminals (PowerShell, cmd, WSL, bash, zsh) are not yet a session type; agent sessions
-  run the agent CLI directly.
+- Terminals: WSL opens the default distribution; choosing another one is not offered yet.
 - AI memory: offering memory to new sessions works for Claude Code only (Codex gets the MCP server); Codex summaries
   are implemented but not yet verified live. Summaries are model output: review them in the Memory page.
 - Usage and quotas are available for Claude Code only (status line). Quotas exist only for subscription accounts and

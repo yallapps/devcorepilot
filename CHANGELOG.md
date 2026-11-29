@@ -9,6 +9,10 @@
   are typed only when you click **Type next now**.
 
 ### Added
+- **Plain terminals.** *New session › Terminal* opens Windows PowerShell, PowerShell 7, Command Prompt, WSL or Git Bash
+  (bash, zsh, fish, sh on macOS / Linux) in the project folder, next to the agents — in panels, groups, search and
+  the session host, so they survive quitting DevCorePilot. A terminal shows only what is measured: running, then its
+  exit code. *New shell* reopens one in the same folder. Vault secrets are set in terminals too.
 - **Secret vault.** *Settings › Secrets* stores API tokens and other values in the operating system's keychain
   (Windows Credential Manager, macOS Keychain, Linux Secret Service) — never in clear, never in DevCorePilot's database
   or logs. Each secret is an environment variable for one project or for all projects; new sessions receive them
@@ -78,14 +82,16 @@
 ### Changed
 - Agents receive a complete environment from the UI (parent-session markers removed), so a long-lived host never
   launches them with a stale environment.
-- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-026 added; migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
+- TD-007 rewritten (session host); TD-012 superseded by TD-021; TD-014 to TD-027 added; migration 8 (`sessions.shell`); migration 7 (`secrets`: names and scopes only); migration 6 (worktree base branch); migration 5 (queue `auto_deliver`). Migration 4: groups, pins,
   colors, templates, scheduled prompts, `session_fts`. Migration 3: `ai_memories` + FTS5 index. V1 table `usage_records` (never written) replaced by `usage_samples` (migration 2).
 
 ### Verified
-- 88 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
-  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value),
-  44 frontend tests,
+- 90 Rust tests (+1 ignored real-keychain test, run manually) (real PTYs, real loopback host, reconnection, replay, usage, memory, MCP, discovery, notifications,
+  organization, scheduler, real-repository stage / commit / merge / conflict, Codex hooks file edits, vault scope / injection / missing value, real cmd / sh terminal sessions),
+  45 frontend tests,
   clippy and rustfmt clean.
+- Terminals: live via the real UI on Windows — PowerShell, cmd, WSL and Git Bash started in the project folder; a
+  PowerShell session kept its state across quit (keep running) → relaunch, re-attached through the session host.
 - Secret vault: live via the real UI on Windows — secret saved to Credential Manager, received by a process launched
   through the session host, no clear text in the profile folder or logs, deleted from the keychain via the UI.
 - Codex hooks: installed and removed through the real UI on an isolated Codex home (user hook kept, backup written);

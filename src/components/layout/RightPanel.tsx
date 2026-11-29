@@ -32,6 +32,7 @@ const eventLabel: Record<string, string> = {
   started: "Process started",
   resumed: "Resumed via provider",
   resume_requested: "Resume requested",
+  shell_restarted: "New shell opened",
   stop_requested: "Stop requested",
   exited: "Process exited",
   spawn_failed: "Failed to start",
@@ -206,17 +207,17 @@ export function SessionDetails({ session }: { session: Session }) {
         <SectionTitle>Details</SectionTitle>
         <Row label="Project">{project?.name ?? "—"}</Row>
         <Row label="Directory" copy={session.cwd}>{session.cwd}</Row>
-        <Row label="Session id" copy={session.providerSessionId ?? undefined}>
-          {session.providerSessionId ?? (session.provider === "codex" ? "captured after first turn" : "—")}
+        <Row label={session.provider === "shell" ? "Shell" : "Session id"} copy={session.providerSessionId ?? undefined}>
+          {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" ? "captured after first turn" : "—")}
         </Row>
         {session.pid != null && <Row label="PID">{session.pid}</Row>}
         <Row label="Created">{new Date(session.createdAt).toLocaleString()}</Row>
         <Row label="Last activity">{relativeTime(session.lastActivityAt)}</Row>
         {session.exitCode != null && <Row label="Exit code">{session.exitCode}</Row>}
-        <Row label="Status source">{session.statusConfidence === "measured" ? "Provider event (measured)" : "Estimated"}</Row>
+        <Row label="Status source">{session.provider === "shell" ? "Process (running / exit code)" : session.statusConfidence === "measured" ? "Provider event (measured)" : "Estimated"}</Row>
       </div>
 
-      <SessionMemory session={session} />
+      {session.provider !== "shell" && <SessionMemory session={session} />}
 
       <SessionGit session={session} />
 

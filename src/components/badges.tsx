@@ -17,7 +17,7 @@ export function ProviderMark({ provider, size = 18 }: { provider: ProviderId; si
         boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${m.color} 30%, transparent)`,
       }}
     >
-      {provider === "claude-code" ? "C" : "X"}
+      {provider === "claude-code" ? "C" : provider === "codex" ? "X" : "$"}
     </span>
   );
 }

@@ -5,6 +5,7 @@ import type {
   AppInfo,
   CodexHooksStatus,
   SecretInfo,
+  ShellInfo,
   Commit,
   MergeInfo,
   MergeOutcome,
@@ -113,6 +114,7 @@ export const api = {
   codexHooksStatus: () => call<CodexHooksStatus>("codex_hooks_status"),
   codexHooksInstall: () => call<CodexHooksStatus>("codex_hooks_install"),
   codexHooksUninstall: () => call<CodexHooksStatus>("codex_hooks_uninstall"),
+  shellsList: () => call<ShellInfo[]>("shells_list"),
   secretsList: () => call<SecretInfo[]>("secrets_list"),
   secretSave: (projectId: string | null, name: string, value: string, note?: string) =>
     call<SecretInfo>("secret_save", { projectId, name, value, note }),

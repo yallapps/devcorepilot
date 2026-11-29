@@ -103,6 +103,7 @@ fn summary_model(db: &Database, provider: ProviderId) -> Option<String> {
     let (key, default) = match provider {
         ProviderId::ClaudeCode => ("memory.ai.claudeModel", Some("haiku")),
         ProviderId::Codex => ("memory.ai.codexModel", None),
+        ProviderId::Shell => return None,
     };
     setting(db, key)
         .and_then(|v| v.as_str().map(str::trim).map(String::from))
@@ -586,6 +587,8 @@ pub fn summary_args(
             a.push(SUMMARY_PROMPT.to_string());
             a
         }
+        // Terminals are not agents: never summarized (refused in summarize_session).
+        ProviderId::Shell => vec![],
         ProviderId::Codex => {
             let mut a: Vec<String> = vec![
                 "exec".into(),
@@ -619,7 +622,8 @@ pub fn summarize_session(db: &Database, data_dir: &Path, session_id: &str) -> Ap
     }
     let s = db.with(|c| repo::session_get(c, session_id))?;
     let provider = ProviderId::parse(&s.provider)
-        .ok_or_else(|| AppError::Validation("unknown provider".into()))?;
+        .filter(|p| *p != ProviderId::Shell)
+        .ok_or_else(|| AppError::Validation("only agent sessions can be summarized".into()))?;
     let psid = s.provider_session_id.clone().ok_or_else(|| {
         AppError::Provider(
             "the provider session id is unknown, so this session cannot be summarized".into(),

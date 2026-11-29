@@ -92,6 +92,9 @@ pub struct CreateSessionRequest {
     /// Offer the AI memory of this project to the new session (default: yes, when enabled).
     #[serde(default)]
     pub include_memory: Option<bool>,
+    /// Shell id for a terminal session (provider `shell`, see `providers::shell::available`).
+    #[serde(default)]
+    pub shell: Option<String>,
 }
 
 /// Produces a replacement backend after the detached host connection was lost.
@@ -295,6 +298,27 @@ impl SessionManager {
             }
         };
         let cwd = validate_dir(&cwd)?;
+        // Terminal sessions: the shell must exist here; no prompt, no memory (not an agent).
+        let shell = match provider {
+            ProviderId::Shell => {
+                let id = req.shell.as_deref().unwrap_or_default();
+                Some(providers::shell::find(id)?)
+            }
+            _ => None,
+        };
+        let req = CreateSessionRequest {
+            initial_prompt: if shell.is_some() {
+                None
+            } else {
+                req.initial_prompt
+            },
+            include_memory: if shell.is_some() {
+                Some(false)
+            } else {
+                req.include_memory
+            },
+            ..req
+        };
         if req
             .initial_prompt
             .as_ref()
@@ -328,7 +352,11 @@ impl SessionManager {
                     provider_session_id: None,
                     worktree_path: req.worktree_path.as_deref(),
                 },
-            )
+            )?;
+            match &shell {
+                Some(sh) => repo::session_set_shell(c, &id, &sh.id),
+                None => repo::session_get(c, &id),
+            }
         })?;
         match self.spawn(
             &rec,
@@ -457,6 +485,13 @@ impl SessionManager {
         }
         let provider = ProviderId::parse(&rec.provider)
             .ok_or_else(|| AppError::Validation("unknown provider".into()))?;
+        // A terminal has nothing to resume: a new shell opens in the same folder.
+        if provider == ProviderId::Shell {
+            validate_dir(&rec.cwd)?;
+            self.db
+                .with(|c| repo::event_insert(c, id, "shell_restarted", None))?;
+            return self.spawn(&rec, LaunchMode::New, size(cols, rows), None, false);
+        }
         if !providers::provider(provider).info().capabilities.resume {
             return Err(AppError::Provider(
                 "this provider does not support resume".into(),
@@ -499,9 +534,17 @@ impl SessionManager {
                 adapter.info().display_name
             )));
         }
-        let (exe, _) =
-            detect::resolve_executable(adapter.info().executable_name, cfg.custom_path.as_deref())
-                .map_err(AppError::Provider)?;
+        let (exe, extra_args) = if provider == ProviderId::Shell {
+            let sh = providers::shell::find(rec.shell.as_deref().unwrap_or_default())?;
+            (PathBuf::from(sh.program), sh.args)
+        } else {
+            let (exe, _) = detect::resolve_executable(
+                adapter.info().executable_name,
+                cfg.custom_path.as_deref(),
+            )
+            .map_err(AppError::Provider)?;
+            (exe, cfg.extra_args.clone())
+        };
         let hook = self.hook.read().clone();
         let capture_usage = self
             .db
@@ -521,7 +564,7 @@ impl SessionManager {
                 .flatten()
         })
         .flatten();
-        let memory_mcp = crate::memory::mcp_enabled(&self.db);
+        let memory_mcp = provider != ProviderId::Shell && crate::memory::mcp_enabled(&self.db);
         if let Some((_, n)) = &memory_context {
             let _ = self.db.with(|c| {
                 repo::event_insert(c, &rec.id, "memory_offered", Some(&format!("{n} memories")))
@@ -535,7 +578,7 @@ impl SessionManager {
             mode: mode.clone(),
             hook: hook.as_ref(),
             data_dir: self.data_dir.clone(),
-            extra_args: &cfg.extra_args,
+            extra_args: &extra_args,
             initial_prompt,
             capture_usage,
             memory_context: memory_context.map(|(t, _)| t),
@@ -689,8 +732,12 @@ impl SessionManager {
     pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
         let run = self.get(id)?;
         self.backend().write(id, data)?;
-        // Without a documented event source, Enter is our only (estimated) signal of activity.
-        if data.contains(&b'\r') && !run.events_seen.load(Ordering::Relaxed) {
+        // Without a documented event source, Enter is our only (estimated) signal of agent
+        // activity. A terminal has no "working" state: it stays Running.
+        if data.contains(&b'\r')
+            && run.provider != ProviderId::Shell
+            && !run.events_seen.load(Ordering::Relaxed)
+        {
             let (state, _) = *run.state.lock();
             if matches!(
                 state,
@@ -1075,8 +1122,10 @@ impl SessionManager {
         let Ok(run) = self.get(id) else { return };
         let (state, _) = *run.state.lock();
         if state == SessionState::Starting && !run.events_seen.load(Ordering::Relaxed) {
-            // The process is alive and rendering; its exact state is not yet reported.
-            self.set_state(id, &run, SessionState::Unknown, false, None);
+            // The process is alive and rendering; its exact state is not yet reported. For a
+            // terminal that is all there is to know, and it is measured (the process runs).
+            let measured = run.provider == ProviderId::Shell;
+            self.set_state(id, &run, SessionState::Unknown, measured, None);
         }
     }
 

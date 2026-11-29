@@ -105,7 +105,7 @@ export function SessionPrimaryAction({ session, size = "sm" }: { session: Sessio
   if (lc === "resumable")
     return (
       <Button size={size} loading={busy} onClick={run(() => cmd.resume(session))}>
-        <RotateCcw /> Resume
+        <RotateCcw /> {session.provider === "shell" ? "New shell" : "Resume"}
       </Button>
     );
   if (lc === "orphaned")
@@ -167,7 +167,7 @@ export function SessionMenu({ session }: { session: Session }) {
           )}
           {lc === "resumable" && (
             <MenuItem onSelect={() => void cmd.resume(session)}>
-              <Play /> Resume
+              <Play /> {session.provider === "shell" ? "Open a new shell here" : "Resume"}
             </MenuItem>
           )}
           {lc !== "live" && (
@@ -226,9 +226,11 @@ export function SessionMenu({ session }: { session: Session }) {
           <MenuItem onSelect={() => void setMuted(!muted)}>
             {muted ? <Bell /> : <BellOff />} {muted ? "Unmute notifications" : "Mute notifications"}
           </MenuItem>
-          <MenuItem onSelect={() => setHandoff(true)}>
-            <ArrowRightLeft /> Hand off to {session.provider === "codex" ? "Claude Code" : "Codex"}…
-          </MenuItem>
+          {session.provider !== "shell" && (
+            <MenuItem onSelect={() => setHandoff(true)}>
+              <ArrowRightLeft /> Hand off to {session.provider === "codex" ? "Claude Code" : "Codex"}…
+            </MenuItem>
+          )}
           {lc === "orphaned" && (
             <MenuItem onSelect={() => void cmd.killOrphan(session)}>
               <Skull /> Terminate orphaned process

@@ -13,6 +13,7 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
     (5, V5),
     (6, V6),
     (7, V7),
+    (8, V8),
 ];
 
 const V1: &str = r#"
@@ -269,4 +270,9 @@ CREATE TABLE secrets (
     updated_at  TEXT NOT NULL
 );
 CREATE UNIQUE INDEX idx_secrets_scope_name ON secrets(COALESCE(project_id, ''), name);
+"#;
+
+/// Plain shell terminals (B.5): which shell a `shell` session runs.
+const V8: &str = r#"
+ALTER TABLE sessions ADD COLUMN shell TEXT;
 "#;

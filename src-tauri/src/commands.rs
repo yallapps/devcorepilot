@@ -1002,3 +1002,9 @@ pub async fn secret_delete(state: State<'_, Arc<AppState>>, id: String) -> AppRe
     let st = state.inner().clone();
     blocking(move || crate::secrets::delete(&st.db, &*st.sessions.secret_store(), &id)).await
 }
+
+/// Shells installed on this computer (B.5), the default one first.
+#[tauri::command]
+pub async fn shells_list() -> AppResult<Vec<crate::providers::shell::ShellInfo>> {
+    blocking(|| Ok(crate::providers::shell::available())).await
+}

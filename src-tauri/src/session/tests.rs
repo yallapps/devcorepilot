@@ -62,6 +62,7 @@ fn req(dir: &Path) -> CreateSessionRequest {
         cols: Some(100),
         rows: Some(30),
         include_memory: None,
+        shell: None,
     }
 }
 
@@ -566,4 +567,60 @@ fn vault_secrets_reach_the_process_environment_and_never_the_activity_log() {
     store.0.lock().clear();
     let err = mgr.create(req(dir.path())).unwrap_err().to_string();
     assert!(err.contains("MY_VAULT_SECRET") && !err.contains("s3cr3t"));
+}
+
+#[test]
+fn shell_sessions_run_the_chosen_shell_without_agent_features() {
+    let (mgr, _sink, dir) = setup("unused");
+    let sh = crate::providers::shell::available()
+        .into_iter()
+        .find(|s| s.id == if cfg!(windows) { "cmd" } else { "sh" })
+        .expect("cmd / sh available");
+    let mut r = req(dir.path());
+    r.provider = "shell".into();
+    r.shell = Some(sh.id.clone());
+    r.initial_prompt = Some("ignored for a shell".into());
+    let rec = mgr.create(r).unwrap();
+    assert_eq!(rec.provider, "shell");
+    assert_eq!(rec.shell.as_deref(), Some(sh.id.as_str()));
+    assert!(mgr.is_running(&rec.id));
+    // Typing never turns a terminal into an estimated "working" agent.
+    assert!(wait_until(|| mgr
+        .db
+        .with(|c| repo::session_get(c, &rec.id))
+        .map(|r| r.status == "unknown" && r.status_confidence == "measured")
+        .unwrap_or(false)));
+    mgr.write(&rec.id, b"\r").unwrap();
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.status_confidence.as_str()),
+        ("unknown", "measured")
+    );
+    // Type a command as the user would, then exit: the shell really runs in the session's folder.
+    let cmd = if cfg!(windows) {
+        "echo shell-ok> shell-out.txt\r\nexit\r\n"
+    } else {
+        "echo shell-ok > shell-out.txt; exit\n"
+    };
+    mgr.write(&rec.id, cmd.as_bytes()).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("shell-out.txt"))
+            .unwrap()
+            .trim(),
+        "shell-ok"
+    );
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(r.status, "stopped");
+    // Restart opens a new shell in the same folder (nothing to resume).
+    let again = mgr.resume(&rec.id, None, None).unwrap();
+    assert_eq!(again.id, rec.id);
+    assert!(mgr.is_running(&rec.id));
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    // An unknown shell is refused before anything is created.
+    let mut bad = req(dir.path());
+    bad.provider = "shell".into();
+    bad.shell = Some("not-a-shell".into());
+    assert!(mgr.create(bad).is_err());
 }

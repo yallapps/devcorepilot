@@ -134,6 +134,8 @@ pub struct SessionRecord {
     pub group_id: Option<String>,
     pub pinned: bool,
     pub color: Option<String>,
+    /// Shell id of a terminal session (provider `shell`).
+    pub shell: Option<String>,
 }
 
 fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
@@ -158,6 +160,7 @@ fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
         group_id: r.get("group_id")?,
         pinned: r.get::<_, i64>("pinned")? != 0,
         color: r.get("color")?,
+        shell: r.get("shell")?,
     })
 }
 
@@ -179,6 +182,14 @@ pub fn session_insert(c: &Connection, s: &NewSession) -> AppResult<SessionRecord
         params![s.id, s.project_id, s.provider, s.name, s.cwd, s.provider_session_id, s.worktree_path, ts],
     )?;
     session_get(c, s.id)
+}
+
+pub fn session_set_shell(c: &Connection, id: &str, shell: &str) -> AppResult<SessionRecord> {
+    c.execute(
+        "UPDATE sessions SET shell = ?2 WHERE id = ?1",
+        params![id, shell],
+    )?;
+    session_get(c, id)
 }
 
 pub fn session_get(c: &Connection, id: &str) -> AppResult<SessionRecord> {

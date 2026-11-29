@@ -6,6 +6,7 @@
 pub mod claude;
 pub mod codex;
 pub mod detect;
+pub mod shell;
 
 use crate::error::AppResult;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,9 @@ pub enum ProviderId {
     ClaudeCode,
     #[serde(rename = "codex")]
     Codex,
+    /// A plain shell terminal (B.5): not an agent, not part of `ALL`.
+    #[serde(rename = "shell")]
+    Shell,
 }
 
 impl ProviderId {
@@ -26,6 +30,7 @@ impl ProviderId {
         match self {
             ProviderId::ClaudeCode => "claude-code",
             ProviderId::Codex => "codex",
+            ProviderId::Shell => "shell",
         }
     }
 
@@ -33,6 +38,7 @@ impl ProviderId {
         match s {
             "claude-code" => Some(ProviderId::ClaudeCode),
             "codex" => Some(ProviderId::Codex),
+            "shell" => Some(ProviderId::Shell),
             _ => None,
         }
     }
@@ -231,6 +237,7 @@ pub fn provider(id: ProviderId) -> &'static dyn AgentProvider {
     match id {
         ProviderId::ClaudeCode => &claude::ClaudeCodeAdapter,
         ProviderId::Codex => &codex::CodexAdapter,
+        ProviderId::Shell => &shell::ShellAdapter,
     }
 }
 

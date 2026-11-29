@@ -1,6 +1,8 @@
 // Mirrors of the Rust DTOs (src-tauri/src). Keep in sync.
 
-export type ProviderId = "claude-code" | "codex";
+export type ProviderId = "claude-code" | "codex" | "shell";
+/** The coding agents (a "shell" session is a plain terminal). */
+export type AgentId = Exclude<ProviderId, "shell">;
 
 export type SessionStatus =
   | "starting"
@@ -64,6 +66,8 @@ export interface Session {
   groupId: string | null;
   pinned: boolean;
   color: SessionColor | null;
+  /** Shell id of a terminal session (provider "shell"). */
+  shell?: string | null;
   /** Owned by this app instance with a live PTY. */
   live: boolean;
 }
@@ -150,6 +154,8 @@ export interface CreateSessionRequest {
   rows?: number;
   /** Offer the AI memory of the project (default yes when AI memory is on). */
   includeMemory?: boolean;
+  /** Shell id for a terminal session (provider "shell"). */
+  shell?: string;
 }
 
 export interface AgentCapabilities {
@@ -441,4 +447,13 @@ export interface SecretInfo {
   note: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A shell installed on this computer (B.5). */
+export interface ShellInfo {
+  id: string;
+  label: string;
+  program: string;
+  args: string[];
+  default: boolean;
 }
