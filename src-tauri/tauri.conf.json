@@ -34,7 +34,7 @@
     "publisher": "YallApps",
     "category": "DeveloperTool",
     "shortDescription": "The Ultimate AI Coding Workspace",
-    "longDescription": "DevCorePilot manages Claude Code and Codex sessions, projects, terminals and Git worktrees from a single local-first desktop workspace.",
+    "longDescription": "DevCorePilot manages Claude Code, Codex, Gemini CLI and OpenCode sessions, plain terminals, projects and Git worktrees from a single local-first desktop workspace.",
     "copyright": "© 2026 YallApps",
     "icon": [
       "icons/32x32.png",

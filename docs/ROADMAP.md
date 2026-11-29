@@ -12,7 +12,9 @@ Status: ✅ done & tested · 🟡 partial · ⏳ planned · ⛔ blocked by provi
 | 3 | Multi-session, persistence, resume, status, search, notifications, tray/hide | ✅ (Windows verified live) |
 | 4 | Split view, git integration, worktrees, prompt library, prompt queue | ✅ |
 | 5 | Cross-agent handoff, project memory, usage analytics | ✅ first version |
-| 6 | Tests, CI matrix, packaging, release automation | 🟡 workflows written, not yet run on GitHub; signing not configured |
+| 6 | Tests, CI matrix, packaging, release automation | 🟡 local Windows preview verified 2026-11-29 (unsigned NSIS / MSI from `tauri build`; installed per user; Claude session with measured hooks through the installed host, quit → relaunch re-attach, host idle exit); workflows not yet run on GitHub (no remote yet — target org `yallapps`); signing not configured |
+| R.1 | Signed automatic updates: Tauri updater plugin, update packages signed with a project key (the app refuses unsigned ones), check at launch and periodically, “Restart to update” never while a session is working (sessions re-attach through the session host), opt-out in Settings; release workflow publishes the signed update manifest | ⏳ |
+| R.2 | Microsoft Store: MSIX package signed by the Store (no SmartScreen warning, Store-managed install and updates), developer account and app identity on the user’s side; alternative to a paid certificate if the source stays private (SignPath’s free signing requires open source) | ⏳ |
 | A.1 | Persistent sessions: detached session host, reconnection, saved output, restore after restart, launch at login | ✅ (Windows verified live: real host process + Claude Code, real UI via CDP) |
 | A.6 | Worktrees end to end: new session in its own worktree/branch, Changes review (per-file diff, stage, confirmed commit, confirmed discard), proposed merge at session end (`--no-ff`, aborted on conflict), worktree removal with `branch -d` | ✅ (Windows verified live via the real UI: worktree created, Claude launched in it, review → commit → merge → conflict aborted → removal with unmerged branch kept) |
 | B.1 | Gemini CLI and OpenCode adapters: detection, launch, resume (and OpenCode copy), measured statuses through documented hooks / plugin events, memory MCP server, handoff target | 🟡 implemented and tested (unit + the real OpenCode plugin under Node + UI); live check with the installed CLIs pending |
@@ -51,7 +53,8 @@ Prioritized plan from [COMPETITIVE_ANALYSIS.md](COMPETITIVE_ANALYSIS.md):
 3. Live verification of Codex resume / fork of outside sessions.
 4. Manual check: clicking a notification banner opens its session (Windows, macOS, Linux).
 5. B.1 live check with Gemini CLI and OpenCode installed and signed in, B.4 Linux validated, then B.2/B.3/B.6/B.7/B.9; B.8 proposal only.
-6. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
+6. Publication on the `yallapps` GitHub org (private source + public `devcorepilot-releases`, or public source: user’s choice), then R.1 signed automatic updates and R.2 Microsoft Store; a privacy policy page on yallapps.github.io.
+7. Run CI on GitHub; manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
 
 ## Technical risks
 
