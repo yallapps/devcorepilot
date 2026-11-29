@@ -5,6 +5,9 @@
 ### Fixed
 - Linux under WSL: agent detection no longer picks the Windows tools that WSL appends to the PATH
   (`/mnt/c/…`); agents installed inside the distribution are used.
+- Linux / macOS: an agent started while its terminal is not displayed (restore after a restart, resume from
+  the list) no longer waits forever for terminal replies — the session host answers like the terminal view
+  would, and these queries are never replayed to a view opened later.
 
 ## 0.2.0 — 2026-11-29 (preview, Windows)
 

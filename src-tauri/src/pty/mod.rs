@@ -484,12 +484,16 @@ fn read_loop(mut reader: Box<dyn Read + Send>, run: &Pty, mut on_first: impl FnM
                 {
                     let mut out = run.output.lock();
                     // Terminal queries must be answered exactly once: never replay them from scrollback.
-                    let (replayable, asks_cursor) = strip_terminal_queries(chunk);
+                    let (replayable, queries) = strip_terminal_queries(chunk);
                     out.scrollback.extend_from_slice(&replayable);
-                    if asks_cursor && out.subscribers.is_empty() {
-                        // No terminal view attached (e.g. ConPTY start-up handshake): answer for it,
-                        // otherwise the child blocks until a view attaches.
-                        let _ = run.writer.lock().write_all(b"\x1b[1;1R");
+                    if out.subscribers.is_empty() {
+                        // No terminal view attached (ConPTY start-up handshake, an agent restored
+                        // or resumed in the background): answer like the view would, otherwise the
+                        // program waits for replies that never come (F17).
+                        let mut w = run.writer.lock();
+                        for reply in queries.iter().filter_map(TermQuery::default_reply) {
+                            let _ = w.write_all(&reply);
+                        }
                     }
                     if out.scrollback.len() > SCROLLBACK_CAP {
                         let excess = out.scrollback.len() - SCROLLBACK_CAP * 3 / 4;
@@ -514,54 +518,155 @@ fn read_loop(mut reader: Box<dyn Read + Send>, run: &Pty, mut on_first: impl FnM
     }
 }
 
-/// Remove terminal *queries* (cursor position report, device attributes, OSC color queries)
-/// from output kept for replay. Returns the filtered bytes and whether a cursor position
-/// report (`CSI 6n`) was requested.
-pub fn strip_terminal_queries(input: &[u8]) -> (Vec<u8>, bool) {
+/// A terminal *query* found in an agent's output (F17).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TermQuery {
+    /// `CSI 6n` / `CSI ?6n`: cursor position report.
+    CursorPosition,
+    /// `CSI 5n`: device status.
+    Status,
+    /// `CSI c` / `CSI 0c`: primary device attributes.
+    PrimaryAttributes,
+    /// `CSI >c` / `CSI >0c`: secondary device attributes.
+    SecondaryAttributes,
+    /// `CSI ? Ps $p` / `CSI Ps $p` (DECRQM): is this mode supported?
+    Mode { private: bool, mode: u32 },
+    /// Queries the terminal view does not answer either (OSC colours, XTVERSION, XTGETTCAP,
+    /// kitty keyboard and graphics queries, `CSI =c`).
+    Unanswered,
+}
+
+impl TermQuery {
+    /// What DevCorePilot's terminal view (xterm.js) answers, sent by the session host while no
+    /// view is attached: a terminal UI started in the background (restore, resume from the list)
+    /// waits for these replies and would otherwise stay blank (finding F17). Modes are reported
+    /// as not recognised, which makes the program fall back safely.
+    pub fn default_reply(&self) -> Option<Vec<u8>> {
+        match self {
+            TermQuery::CursorPosition => Some(b"\x1b[1;1R".to_vec()),
+            TermQuery::Status => Some(b"\x1b[0n".to_vec()),
+            TermQuery::PrimaryAttributes => Some(b"\x1b[?1;2c".to_vec()),
+            TermQuery::SecondaryAttributes => Some(b"\x1b[>0;276;0c".to_vec()),
+            TermQuery::Mode { private, mode } => {
+                Some(format!("\x1b[{}{mode};0$y", if *private { "?" } else { "" }).into_bytes())
+            }
+            TermQuery::Unanswered => None,
+        }
+    }
+}
+
+/// Remove terminal *queries* from output kept for replay: they must be answered exactly once
+/// (a view opened later would answer them again, and its replies would reach the program as
+/// typed input). Returns the filtered bytes and the queries found, in order.
+pub fn strip_terminal_queries(input: &[u8]) -> (Vec<u8>, Vec<TermQuery>) {
     let mut out = Vec::with_capacity(input.len());
-    let mut asks_cursor = false;
+    let mut queries = Vec::new();
     let mut i = 0;
     while i < input.len() {
-        if input[i] == 0x1b && i + 1 < input.len() {
-            let rest = &input[i..];
-            if rest.starts_with(b"\x1b[6n") || rest.starts_with(b"\x1b[?6n") {
-                asks_cursor = true;
-                i += if rest[2] == b'?' { 5 } else { 4 };
-                continue;
-            }
-            // Device attributes: CSI c, CSI 0c, CSI >c, CSI >0c, CSI =c
-            if rest[1] == b'[' {
-                let mut j = 2;
-                if j < rest.len() && matches!(rest[j], b'>' | b'=') {
-                    j += 1;
-                }
-                if j < rest.len() && rest[j] == b'0' {
-                    j += 1;
-                }
-                if j < rest.len() && rest[j] == b'c' {
-                    i += j + 1;
-                    continue;
-                }
-            }
-            // OSC 4/10/11/12 color queries: ESC ] Ps ; ? (BEL | ESC \)
-            if rest[1] == b']'
-                && let Some(end) = rest
-                    .iter()
-                    .position(|b| *b == 0x07)
-                    .map(|p| (p, 1))
-                    .or_else(|| rest.windows(2).position(|w| w == b"\x1b\\").map(|p| (p, 2)))
-            {
-                let body = &rest[2..end.0];
-                if body.ends_with(b";?") && end.0 < 64 {
-                    i += end.0 + end.1;
-                    continue;
-                }
-            }
+        if input[i] == 0x1b
+            && i + 1 < input.len()
+            && let Some((len, q)) = parse_query(&input[i..])
+        {
+            queries.push(q);
+            i += len;
+            continue;
         }
         out.push(input[i]);
         i += 1;
     }
-    (out, asks_cursor)
+    (out, queries)
+}
+
+/// Recognises one query at the start of `rest` (which starts with ESC); returns its length.
+fn parse_query(rest: &[u8]) -> Option<(usize, TermQuery)> {
+    match rest.get(1)? {
+        b'[' => {
+            // CSI [prefix] [params] [intermediate] final
+            let mut j = 2;
+            let prefix = match rest.get(j) {
+                Some(c @ (b'?' | b'>' | b'=')) => {
+                    j += 1;
+                    Some(*c)
+                }
+                _ => None,
+            };
+            let digits_start = j;
+            while rest
+                .get(j)
+                .is_some_and(|c| c.is_ascii_digit() || *c == b';')
+            {
+                j += 1;
+                if j - digits_start > 16 {
+                    return None;
+                }
+            }
+            let params = std::str::from_utf8(&rest[digits_start..j]).ok()?;
+            let intermediate = rest.get(j).filter(|c| **c == b'$').copied();
+            if intermediate.is_some() {
+                j += 1;
+            }
+            let fin = *rest.get(j)?;
+            let len = j + 1;
+            let q = match (prefix, params, intermediate, fin) {
+                (None | Some(b'?'), "6", None, b'n') => TermQuery::CursorPosition,
+                (None, "5", None, b'n') => TermQuery::Status,
+                (None, "" | "0", None, b'c') => TermQuery::PrimaryAttributes,
+                (Some(b'>'), "" | "0", None, b'c') => TermQuery::SecondaryAttributes,
+                (Some(b'='), "" | "0", None, b'c') => TermQuery::Unanswered,
+                (p @ (None | Some(b'?')), m, Some(b'$'), b'p')
+                    if !m.is_empty() && !m.contains(';') =>
+                {
+                    TermQuery::Mode {
+                        private: p.is_some(),
+                        mode: m.parse().ok()?,
+                    }
+                }
+                (Some(b'>'), "" | "0", None, b'q') => TermQuery::Unanswered, // XTVERSION
+                (Some(b'?'), "", None, b'u') => TermQuery::Unanswered,       // kitty keyboard
+                _ => return None,
+            };
+            Some((len, q))
+        }
+        b']' => {
+            // OSC 4/10/11/12 colour queries: ESC ] Ps ; ? (BEL | ESC \)
+            let (end, term) = string_end(rest, 64)?;
+            rest[2..end]
+                .ends_with(b";?")
+                .then_some((end + term, TermQuery::Unanswered))
+        }
+        b'P' => {
+            // XTGETTCAP: DCS + q Pt ST
+            if !rest[2..].starts_with(b"+q") {
+                return None;
+            }
+            let (end, term) = string_end(rest, 512)?;
+            Some((end + term, TermQuery::Unanswered))
+        }
+        b'_' => {
+            // kitty graphics query: APC G … a=q … ST
+            if rest.get(2) != Some(&b'G') {
+                return None;
+            }
+            let (end, term) = string_end(rest, 4096)?;
+            let body = &rest[3..end];
+            let control = body.split(|c| *c == b';').next().unwrap_or(&[]);
+            control
+                .split(|c| *c == b',')
+                .any(|kv| kv == b"a=q")
+                .then_some((end + term, TermQuery::Unanswered))
+        }
+        _ => None,
+    }
+}
+
+/// End of a string sequence (BEL or ST) within `max` bytes: (index, terminator length).
+fn string_end(rest: &[u8], max: usize) -> Option<(usize, usize)> {
+    let limit = rest.len().min(max);
+    (2..limit).find_map(|k| match rest[k] {
+        0x07 => Some((k, 1)),
+        0x1b if rest.get(k + 1) == Some(&b'\\') => Some((k, 2)),
+        _ => None,
+    })
 }
 
 #[cfg(test)]

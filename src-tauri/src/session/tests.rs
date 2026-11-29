@@ -247,14 +247,37 @@ fn reconcile_marks_dead_sessions_stopped() {
 
 #[test]
 fn terminal_queries_are_not_replayed() {
-    let (out, dsr) = strip_terminal_queries(
+    use crate::pty::TermQuery as Q;
+    let (out, qs) = strip_terminal_queries(
         b"a\x1b[6nb\x1b[cc\x1b[>0cd\x1b]11;?\x07e\x1b[31mred\x1b]0;title\x07",
     );
-    assert!(dsr);
+    assert_eq!(
+        qs,
+        vec![
+            Q::CursorPosition,
+            Q::PrimaryAttributes,
+            Q::SecondaryAttributes,
+            Q::Unanswered
+        ]
+    );
     assert_eq!(out, b"abcde\x1b[31mred\x1b]0;title\x07".to_vec());
-    let (out, dsr) = strip_terminal_queries(b"plain \x1b[2J text");
-    assert!(!dsr);
-    assert_eq!(out, b"plain \x1b[2J text".to_vec());
+    let (out, qs) = strip_terminal_queries(b"plain \x1b[2J text \x1b[?25l\x1b[?1049h");
+    assert!(qs.is_empty());
+    assert_eq!(out, b"plain \x1b[2J text \x1b[?25l\x1b[?1049h".to_vec());
+    // OpenCode 1.19.6 start-up queries (observed on Linux, F17).
+    let (out, qs) = strip_terminal_queries(
+        b"\x1b[?2031h\x1b[>0q\x1b[?25l\x1bP+q4d73\x1b\\\x1b[?1016$p\x1b[?2026$p\x1b[?u\x1b[5n\x1b_Gi=31337,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[?1049h",
+    );
+    assert_eq!(out, b"\x1b[?2031h\x1b[?25l\x1b[?1049h".to_vec());
+    let replies: Vec<Vec<u8>> = qs.iter().filter_map(Q::default_reply).collect();
+    assert_eq!(
+        replies,
+        vec![
+            b"\x1b[?1016;0$y".to_vec(),
+            b"\x1b[?2026;0$y".to_vec(),
+            b"\x1b[0n".to_vec()
+        ]
+    );
 }
 
 #[test]
