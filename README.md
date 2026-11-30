@@ -105,9 +105,9 @@ the UI is driven end to end without touching your real data.
   sessions (last 1 MB). Linux needs a Secret Service (GNOME Keyring, KWallet…); without one, saving a secret fails
   (no plain-text fallback).
 - UI languages: English and French (Settings › Appearance › Language); error messages from the core stay in English.
-- Verified end-to-end on Windows 11. Linux validated on Ubuntu 24.04 (WSLg): terminals, session host,
-  Git, secret vault, OpenCode; Linux packages are not published yet. macOS is compiled and tested by CI
-  but not validated manually.
+- Verified end-to-end on Windows 11 and Ubuntu 24.04 (`.deb` and AppImage from the release workflow):
+  terminals, session host, Git, secret vault, agents. macOS is compiled and tested by CI but not validated
+  manually and not released yet.
 
 ## Privacy
 

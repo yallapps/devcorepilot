@@ -6,21 +6,24 @@ Releases are built by `.github/workflows/release.yml` when a tag `v*` is pushed.
 | File | Purpose |
 |---|---|
 | `DevCorePilot_X.Y.Z_x64-setup.exe` | Windows installer (NSIS, per user, no administrator rights) |
-| `DevCorePilot_X.Y.Z_x64-setup.exe.sig` | Update signature of the installer |
-| `latest.json` | Update manifest read by installed apps (points to the NSIS installer) |
-| `SHA256SUMS.txt` | Checksums |
+| `DevCorePilot_X.Y.Z_amd64.deb` | Linux package (Debian, Ubuntu) |
+| `DevCorePilot_X.Y.Z_amd64.AppImage` | Linux, portable |
+| `*.sig` | Update signature of each package |
+| `latest.json` | Update manifest read by installed apps (Windows: NSIS; Linux: AppImage and deb) |
+| `SHA256SUMS.txt` | Checksums of every package (computed by a final job) |
 
-Only Windows is built for now. macOS and Linux come back once validated on real machines
-(roadmap B.4); the previous matrix is in the git history.
+macOS comes back once validated on a real Mac. **Dry run:** run the workflow manually on a branch
+(`gh workflow run Release --ref <branch>`): same builds, no release, packages kept as workflow artifacts.
 
 ## Steps
 
 1. Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`.
 2. Move the `Unreleased` section of `CHANGELOG.md` under the new version.
-3. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. Commit, then `git tag vX.Y.Z && git push origin vX.Y.Z` (tag pushes have not triggered workflows on this
+   repository so far: then run `gh workflow run Release --ref vX.Y.Z`).
 4. Wait for the Release workflow, download the installer from the draft, check it against
    `SHA256SUMS.txt`, install it on a clean profile and run a session.
-5. Publish the draft. Installed apps see the update from then on: they read
+5. Update `devcorepilot/latest.json` of the website (version, files, SHA-256), then publish the draft. Installed apps see the update from then on: they read
    `releases/latest/download/latest.json`, and GitHub's "latest" never points to a draft or a
    pre-release.
 

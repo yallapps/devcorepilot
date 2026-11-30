@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-11-30 (preview, Windows and Linux)
+
+### Added
+- **Linux.** `.deb` (Debian, Ubuntu) and AppImage packages, built by the public release workflow and validated on
+  Ubuntu 24.04: terminals, session host persistence, Git, secret vault (Secret Service), OpenCode. Signed
+  update packages are published for both (the in-app update has been verified end to end on Windows).
 
 ### Fixed
 - Linux under WSL: agent detection no longer picks the Windows tools that WSL appends to the PATH
