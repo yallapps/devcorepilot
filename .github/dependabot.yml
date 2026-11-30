@@ -12,6 +12,11 @@ updates:
         patterns: ["@tauri-apps/*"]
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Major versions are planned upgrades, done by hand with their migration notes: Dependabot only proposes
+      # minor and patch updates. Vulnerability alerts still show in the Security tab.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: cargo
     directory: /src-tauri
@@ -23,6 +28,11 @@ updates:
         patterns: ["tauri*"]
       minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # Major versions are planned upgrades, done by hand with their migration notes: Dependabot only proposes
+      # minor and patch updates. Vulnerability alerts still show in the Security tab.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
     directory: /
