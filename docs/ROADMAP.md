@@ -55,7 +55,7 @@ Prioritized plan:
 2. Live verification of Codex memory summaries (`codex exec fork --ephemeral`).
 3. Live verification of Codex resume / fork of outside sessions.
 4. Manual check: clicking a notification banner opens its session (Windows, macOS, Linux).
-5. F19 (OpenCode started in the background on Windows), Linux packaging (.deb / AppImage) then Linux in the release; Gemini CLI live check (sign-in); then B.2/B.3/B.6; B.8 proposal only.
+5. Linux packaging (.deb / AppImage) then Linux in the release; Gemini CLI live check (sign-in); then B.2/B.3/B.6; B.8 proposal only.
 6. SignPath code signing request (open-source program) so the installer stops triggering SmartScreen; then R.2 Microsoft Store. Done: public repository (GPL-3.0), v0.2.0 released with signed automatic updates, page and privacy policy on yallapps.github.io/devcorepilot.
 7. Manual validation on macOS (Apple Silicon + Intel) and Ubuntu, including the session host.
 
