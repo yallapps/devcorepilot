@@ -13,9 +13,11 @@ const api = vi.hoisted(() => ({
   secretsList: vi.fn(() => Promise.resolve([])),
   aiMemoryPreview: vi.fn(() => Promise.resolve(null)),
   sessionCreate: vi.fn(() => Promise.resolve({ id: "s1" })),
+  projectAdd: vi.fn(),
 }));
 vi.mock("../../lib/api", () => ({ api, errorMessage: String, isTauri: true }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
+const dialog = vi.hoisted(() => ({ open: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => dialog);
 
 import { useApp } from "../../stores/app";
 import { TooltipProvider } from "../ui";
@@ -64,5 +66,38 @@ describe("NewSessionDialog — terminal", () => {
         expect.objectContaining({ provider: "shell", shell: "cmd", initialPrompt: undefined, includeMemory: false, projectId: "p1" }),
       ),
     );
+  });
+});
+
+describe("NewSessionDialog — folder", () => {
+  const live = (id: string, name: string, cwd: string, archived = false) =>
+    ({ id, name, cwd, live: true, archived, projectId: "p1", worktreePath: null }) as never;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useApp.setState({
+      newSessionOpen: true,
+      newSessionDefaults: {},
+      projects: [{ id: "p1", name: "Busy", path: "C:/busy" } as never, { id: "p2", name: "Free", path: "C:/free" } as never],
+      detections: {},
+      sessions: { a: live("a", "Busy agent", String.raw`C:\busy`), b: live("b", "Old agent", "C:/free", true) },
+      upsertSession: vi.fn(),
+      openInWorkspace: vi.fn(),
+      closeNewSession: vi.fn(),
+    });
+  });
+
+  it("names the sessions already running in the folder", async () => {
+    render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
+    expect(await screen.findByText(/Already running in this folder: Busy agent\./)).toBeTruthy();
+  });
+
+  it("selects a folder that is already a project instead of refusing it, and the warning follows", async () => {
+    dialog.open.mockResolvedValue("c:\\FREE\\");
+    render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
+    await screen.findByText(/Already running in this folder/);
+    fireEvent.click(screen.getByText("Add folder…"));
+    await waitFor(() => expect(screen.queryByText(/Already running in this folder/)).toBeNull());
+    expect(api.projectAdd).not.toHaveBeenCalled();
+    expect((screen.getAllByRole("combobox")[0] as HTMLSelectElement).value).toBe("p2");
   });
 });

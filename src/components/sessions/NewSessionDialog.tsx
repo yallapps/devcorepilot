@@ -61,7 +61,7 @@ export function NewSessionDialog() {
   const creatingWorktree = worktree === NEW_WORKTREE;
   const cwd = creatingWorktree ? "" : worktree || project?.path || "";
   const conflicts = useMemo(
-    () => Object.values(sessions).filter((s) => s.live && cwd && samePath(s.cwd, cwd)),
+    () => Object.values(sessions).filter((s) => s.live && !s.archived && cwd && samePath(s.cwd, cwd)),
     [sessions, cwd],
   );
   const isShell = provider === "shell";
@@ -90,7 +90,10 @@ export function NewSessionDialog() {
     const tpl = templates.find((x) => x.id === id);
     if (!tpl) return;
     setProvider(tpl.provider);
-    if (tpl.projectId && projects.some((p) => p.id === tpl.projectId)) setProjectId(tpl.projectId);
+    if (tpl.projectId && projects.some((p) => p.id === tpl.projectId)) {
+      setProjectId(tpl.projectId);
+      setWorktree("");
+    }
     setName(tpl.sessionName ?? "");
     setPrompt(tpl.initialPrompt ?? "");
   };
@@ -117,11 +120,22 @@ export function NewSessionDialog() {
   const addFolder = async () => {
     const dir = await openDialog({ directory: true, multiple: false, title: t("sessions.new.chooseFolderTitle") });
     if (typeof dir !== "string") return;
+    // A folder that is already a project is simply selected (its worktree choice is reset).
+    const select = (id: string) => {
+      setProjectId(id);
+      setWorktree("");
+    };
+    const known = projects.find((p) => samePath(p.path, dir));
+    if (known) return select(known.id);
     try {
       const p = await api.projectAdd(dir);
       upsertProject(p);
-      setProjectId(p.id);
+      select(p.id);
     } catch (e) {
+      // Registered under another spelling of the same folder (the backend stores the resolved path).
+      await useApp.getState().loadProjects().catch(() => {});
+      const again = useApp.getState().projects.find((p) => samePath(p.path, dir));
+      if (again) return select(again.id);
       toast({ kind: "error", title: t("sessions.new.projectNotAdded"), body: errorMessage(e) });
     }
   };
@@ -296,7 +310,7 @@ export function NewSessionDialog() {
           <div className="flex items-start gap-2 rounded-md border border-warning/40 bg-warning/10 p-2.5 text-xs text-fg">
             <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-warning" />
             <span>
-              {t("sessions.new.conflict", { n: conflicts.length })}
+              {t("sessions.new.conflict", { n: conflicts.length, names: conflicts.map((s) => s.name).join(", ") })}
             </span>
           </div>
         )}

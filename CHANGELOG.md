@@ -8,6 +8,12 @@
   the session list, in the session details, in the Worktrees tab and in the merge dialog before anything is
   merged. Measured by git; nothing is changed. Uncommitted changes are listed but not predicted.
 
+### Fixed
+- New session: choosing a folder that is already a project selects it instead of failing with "already registered";
+  the folder warning then follows the folder actually chosen (it could still describe the project selected by
+  default, or a worktree of another project). The warning now names the sessions already running there and ignores
+  archived ones.
+
 ## 0.3.0 — 2026-11-30 (preview, Windows and Linux)
 
 ### Added
