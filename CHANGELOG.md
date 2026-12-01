@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-01 (preview, Windows and Linux)
 
 ### Added
 - **Conflicts between sessions.** When agents work in several worktrees of a project, DevCorePilot shows which files

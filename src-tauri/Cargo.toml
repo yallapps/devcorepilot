@@ -1,6 +1,6 @@
 [package]
 name = "devcorepilot"
-version = "0.3.0"
+version = "0.4.0"
 description = "DevCorePilot — The Ultimate AI Coding Workspace"
 authors = ["YallApps"]
 edition = "2024"
