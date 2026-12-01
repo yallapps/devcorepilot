@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "../../i18n";
-import { AGENTS, cn, providerMeta, SESSION_COLORS } from "../../lib/utils";
+import type { Session } from "../../lib/types";
+import { AGENTS, basename, cn, providerMeta, SESSION_COLORS, statusMeta } from "../../lib/utils";
 import { selectSessionsSorted, useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
@@ -63,9 +64,81 @@ function NavItem({
 
 const is = (r: Route, name: Route["name"], extra?: (r: Route) => boolean) => r.name === name && (!extra || extra(r));
 
+/** One running session: agent, name, measured status and where it works. */
+function RunningRow({ session: s, active }: { session: Session; active: boolean }) {
+  const t = useT();
+  const openInWorkspace = useApp((st) => st.openInWorkspace);
+  const m = statusMeta[s.status];
+  const where = s.worktreePath ? basename(s.worktreePath) : null;
+  return (
+    <button
+      onClick={() => openInWorkspace(s.id)}
+      aria-current={active ? "true" : undefined}
+      className={cn(
+        "relative flex w-full items-center gap-2.5 rounded-md py-1.5 pl-2.5 pr-2 text-left transition-colors",
+        active ? "bg-hover text-fg" : "text-fg-muted hover:bg-hover/60 hover:text-fg",
+      )}
+    >
+      {active && <span className="absolute inset-y-1.5 left-0 w-[2px] rounded-full bg-accent" />}
+      <ProviderMark provider={s.provider} size={18} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5">
+          <span className={cn("truncate text-[12.5px] font-medium", active ? "text-fg" : "text-fg/90")}>{s.name}</span>
+          {s.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label={t("layout.pinned")} />}
+          {s.color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: SESSION_COLORS[s.color] }} />}
+        </span>
+        <span className="flex min-w-0 items-center gap-1.5 text-[11px] leading-4">
+          <StatusDot session={s} className="size-1.5" />
+          <span className="shrink-0" style={{ color: m.color }}>{m.label}</span>
+          {where && <span className="truncate text-fg-subtle">· {where}</span>}
+        </span>
+      </span>
+    </button>
+  );
+}
+
+/** Running sessions grouped by project, the one shown in the workspace highlighted. */
+function RunningSessions({ live }: { live: Session[] }) {
+  const t = useT();
+  const { projects, panes, route, selectedSessionId } = useApp();
+  const shown = new Set(route.name === "workspace" ? panes.filter(Boolean) : []);
+  const groups = new Map<string, Session[]>();
+  for (const s of live) {
+    const key = s.projectId ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), s]);
+  }
+  const named = [...groups].map(([id, list]) => ({
+    id,
+    name: projects.find((p) => p.id === id)?.name ?? (id ? "—" : t("layout.noProject")),
+    list,
+  }));
+  return (
+    <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2">
+      <div className="flex items-center justify-between px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">
+        <span>{t("layout.running")}</span>
+        <span className="rounded bg-panel-2 px-1.5 py-px font-medium normal-case tracking-normal text-fg-muted">{live.length}</span>
+      </div>
+      <div className="space-y-2.5">
+        {named.map((g) => (
+          <div key={g.id}>
+            {named.length > 1 || g.id ? (
+              <div className="truncate px-2.5 pb-0.5 text-[11px] font-medium text-fg-subtle" title={g.name}>{g.name}</div>
+            ) : null}
+            <div className="space-y-px">
+              {g.list.map((s) => (
+                <RunningRow key={s.id} session={s} active={shown.has(s.id) || (route.name === "workspace" && selectedSessionId === s.id)} />
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function Sidebar() {
   const t = useT();
-  const { route, navigate, sidebarCollapsed: collapsed, toggleSidebar, sessions, openNewSession, openInWorkspace } = useApp();
+  const { route, navigate, sidebarCollapsed: collapsed, toggleSidebar, sessions, openNewSession } = useApp();
   const all = selectSessionsSorted(sessions);
   const live = all.filter((s) => s.live);
   const countBy = (p: string) => live.filter((s) => s.provider === p).length;
@@ -119,23 +192,7 @@ export function Sidebar() {
         <NavItem collapsed={collapsed} icon={<BarChart3 />} label={t("layout.usageAnalytics")} active={is(route, "analytics")} onClick={() => navigate({ name: "analytics" })} />
       </nav>
 
-      {!collapsed && live.length > 0 && (
-        <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2">
-          <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-wider text-fg-subtle">{t("layout.running")}</div>
-          {live.map((s) => (
-            <button
-              key={s.id}
-              onClick={() => openInWorkspace(s.id)}
-              className="flex h-7 w-full items-center gap-2 rounded-md px-2.5 text-left text-xs text-fg-muted hover:bg-hover/60 hover:text-fg"
-            >
-              <StatusDot session={s} />
-              <span className="truncate">{s.name}</span>
-              {s.pinned && <Pin className="ml-auto size-3 shrink-0 text-accent" aria-label={t("layout.pinned")} />}
-              {s.color && <span className={cn("size-1.5 shrink-0 rounded-full", !s.pinned && "ml-auto")} style={{ background: SESSION_COLORS[s.color] }} />}
-            </button>
-          ))}
-        </div>
-      )}
+      {!collapsed && live.length > 0 && <RunningSessions live={live} />}
 
       <div className={cn("mt-auto flex flex-col gap-0.5 border-t border-border p-2", collapsed && "px-1.5")}>
         <QuotaBar collapsed={collapsed} />

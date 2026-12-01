@@ -6,16 +6,17 @@
 /* ── Design tokens ─────────────────────────────────────────────── */
 :root,
 [data-theme="dark"] {
-  --bg: #0a0c10;
-  --bg-subtle: #0e1116;
-  --panel: #12151c;
-  --panel-2: #171b23;
-  --hover: #1c212b;
-  --border: #222834;
-  --border-strong: #2e3544;
-  --fg: #e7eaf0;
-  --fg-muted: #9aa3b5;
-  --fg-subtle: #6b7385;
+  /* Black and neutral (no blue tint): surfaces step up from pure black. */
+  --bg: #000000;
+  --bg-subtle: #050505;
+  --panel: #0c0c0c;
+  --panel-2: #121212;
+  --hover: #1a1a1a;
+  --border: #1f1f1f;
+  --border-strong: #2e2e2e;
+  --fg: #ededed;
+  --fg-muted: #a3a3a3;
+  --fg-subtle: #6f6f6f;
   --accent: #7b6cff;
   --accent-fg: #ffffff;
   --accent-soft: rgb(123 108 255 / 0.14);
@@ -28,8 +29,8 @@
   --codex: #4fd1b5;
   --gemini: #7aa2ff;
   --opencode: #d9b36c;
-  --shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 8px 24px rgb(0 0 0 / 0.35);
-  --term-bg: #0a0c10;
+  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.6);
+  --term-bg: #000000;
   color-scheme: dark;
 }
 
@@ -84,7 +85,7 @@
   --color-gemini: var(--gemini);
   --color-opencode: var(--opencode);
   --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  --font-mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --shadow-panel: var(--shadow);
 }
 

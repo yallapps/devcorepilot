@@ -7,6 +7,13 @@
   more than one of them changed and the conflicts git predicts when their work is merged (`git merge-tree`), on
   the session list, in the session details, in the Worktrees tab and in the merge dialog before anything is
   merged. Measured by git; nothing is changed. Uncommitted changes are listed but not predicted.
+- **Terminal font setting** (Settings › Terminal): any common monospace font installed on the computer, with a live
+  sample; Cascadia Mono by default.
+
+### Changed
+- Dark theme: black and neutral surfaces (no blue tint), black terminals.
+- Sidebar: running sessions grouped by project, with their agent, measured status and worktree; the session shown
+  in the workspace is highlighted.
 
 ### Fixed
 - New session: choosing a folder that is already a project selects it instead of failing with "already registered";

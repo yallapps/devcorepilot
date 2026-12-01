@@ -13,6 +13,7 @@ import type { AiMemoryStatus } from "../lib/types";
 import { cn } from "../lib/utils";
 import { LANGUAGE_SETTING, type MessageKey, useT, dateLocale } from "../i18n";
 import { useApp } from "../stores/app";
+import { TerminalFontSetting } from "../components/TerminalFontSetting";
 
 function Section({ id, title, description, children }: { id: string; title: string; description?: string; children: ReactNode }) {
   return (
@@ -183,6 +184,7 @@ export function SettingsPage() {
         </Section>
 
         <Section id="terminal" title={t("settings.terminal.title")} description={t("settings.terminal.description")}>
+          <TerminalFontSetting />
           <Field label={t("settings.terminal.fontSize")}>
             <Select className="w-24" value={String(settings["terminal.fontSize"] ?? 13)} onChange={(e) => void setSetting("terminal.fontSize", Number(e.target.value))}>
               {[11, 12, 13, 14, 15, 16, 18].map((n) => <option key={n} value={n}>{n}px</option>)}
