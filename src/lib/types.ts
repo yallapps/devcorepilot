@@ -259,6 +259,32 @@ export interface MergeInfo {
   mainBranch: string | null;
   mainClean: boolean;
   blockers: string[];
+  /** Files git predicts as conflicting for this merge (git merge-tree); null when git cannot tell. */
+  predictedConflicts: string[] | null;
+}
+
+/** One working folder of a pair that changed the same files (B.3). */
+export interface OverlapSide {
+  path: string;
+  branch: string | null;
+  isMain: boolean;
+  /** Shared files not committed yet in this folder (not covered by the conflict prediction). */
+  uncommitted: string[];
+}
+
+export interface Overlap {
+  a: OverlapSide;
+  b: OverlapSide;
+  shared: string[];
+  sharedTotal: number;
+  /** Predicted by git from the two folders' commits; null when this git cannot tell. */
+  conflicts: string[] | null;
+}
+
+export interface OverlapReport {
+  folders: string[];
+  skipped: number;
+  overlaps: Overlap[];
 }
 
 export type MergeOutcome =

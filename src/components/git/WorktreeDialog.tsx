@@ -86,6 +86,19 @@ export function WorktreeDialog({
               <ul>{info.blockers.map((b) => <li key={b}>{b}.</li>)}</ul>
             </div>
           )}
+          {!merged && !outcome && info.ahead > 0 && info.predictedConflicts !== null && (
+            info.predictedConflicts.length > 0 ? (
+              <div className="rounded-md border border-danger/40 bg-danger/10 p-2.5" role="alert">
+                <div className="mb-1 flex items-center gap-1.5 font-medium text-fg"><AlertTriangle className="size-3.5 text-danger" /> {t("overlaps.mergePredicted")}</div>
+                <ul className="mb-1 font-mono text-[11px]">{info.predictedConflicts.map((f) => <li key={f}>{f}</li>)}</ul>
+                <div className="text-fg-muted">{t("overlaps.mergePredictedHelp", { base: info.base, branch: info.branch })}</div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-1.5 text-fg-muted">
+                <CheckCircle2 className="size-3.5 text-success" /> {t("overlaps.mergeClean")}
+              </div>
+            )
+          )}
           {info.worktreeUntracked > 0 && (
             <div className="text-fg-muted">
               {t("settings.worktree.untracked", { n: info.worktreeUntracked })}

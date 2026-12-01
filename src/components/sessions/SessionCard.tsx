@@ -4,6 +4,7 @@ import type { Session } from "../../lib/types";
 import { basename, cn, relativeTime, SESSION_COLORS } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark, StatusBadge } from "../badges";
+import { OverlapBadge } from "../git/Overlaps";
 import { SessionMenu, SessionPrimaryAction } from "./SessionActions";
 
 export function SessionRow({ session, showProject = true }: { session: Session; showProject?: boolean }) {
@@ -31,6 +32,7 @@ export function SessionRow({ session, showProject = true }: { session: Session; 
             {session.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label={t("sessions.card.pinned")} />}
             <span className="truncate text-[13px] font-medium text-fg">{session.name}</span>
             <StatusBadge session={session} />
+            <OverlapBadge session={session} />
             {session.archived && <span className="text-[10px] uppercase tracking-wide text-fg-subtle">{t("sessions.card.archived")}</span>}
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-3 text-[11px] text-fg-subtle">

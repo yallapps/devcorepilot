@@ -8,9 +8,10 @@ import { Button, Card, ConfirmDialog, Dialog, EmptyState, IconButton, Input, Lab
 import { tr, useT, type MessageKey } from "../i18n";
 import { api, errorMessage } from "../lib/api";
 import type { Commit, GitOverview, MemoryEntry, MemoryKind, Project } from "../lib/types";
-import { cn, relativeTime } from "../lib/utils";
+import { cn, relativeTime, samePath } from "../lib/utils";
 import { useApp } from "../stores/app";
 import { SessionList } from "./Sessions";
+import { hasConflict, refreshOverlaps, useOverlaps } from "../lib/overlaps";
 
 type Tab = "sessions" | "git" | "worktrees" | "memory" | "settings";
 
@@ -101,8 +102,12 @@ function WorktreesTab({ project }: { project: Project }) {
   const [isNew, setIsNew] = useState(true);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const load = useCallback(() => api.gitOverview(project.id).then(setGit, () => setGit(null)), [project.id]);
+  const load = useCallback(() => {
+    void refreshOverlaps(project.id, true);
+    return api.gitOverview(project.id).then(setGit, () => setGit(null));
+  }, [project.id]);
   useEffect(() => void load(), [load]);
+  const report = useOverlaps((s) => s.reports[project.id]);
   if (!git) return <div className="flex justify-center py-10"><Spinner /></div>;
   if (!git.isRepo) return <EmptyState title={t("pages.project.notRepo")} />;
   return (
@@ -121,6 +126,16 @@ function WorktreesTab({ project }: { project: Project }) {
                 <div className="text-[13px] font-medium">{w.branch ?? "detached"} {w.isMain && <span className="ml-1 text-[10px] uppercase text-fg-subtle">{t("pages.project.main")}</span>}</div>
                 <div className="truncate text-[11px] text-fg-subtle">{w.path}</div>
               </div>
+              {(() => {
+                const mine = (report?.overlaps ?? []).filter((o) => samePath(o.a.path, w.path) || samePath(o.b.path, w.path));
+                if (!mine.length) return null;
+                const conflict = mine.some(hasConflict);
+                return (
+                  <span className={cn("rounded px-1.5 py-px text-[10px] font-medium", conflict ? "bg-danger/15 text-danger" : "bg-warning/15 text-warning")}>
+                    {conflict ? t("overlaps.worktreeChipConflict", { n: mine.filter(hasConflict).length }) : t("overlaps.worktreeChip", { n: mine.length })}
+                  </span>
+                );
+              })()}
               {users.length > 0 && <span className="text-[11px] text-success">{t("pages.project.running", { n: users.length })}</span>}
               {!w.isMain && (
                 <>

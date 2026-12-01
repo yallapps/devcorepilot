@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Conflicts between sessions.** When agents work in several worktrees of a project, DevCorePilot shows which files
+  more than one of them changed and the conflicts git predicts when their work is merged (`git merge-tree`), on
+  the session list, in the session details, in the Worktrees tab and in the merge dialog before anything is
+  merged. Measured by git; nothing is changed. Uncommitted changes are listed but not predicted.
+
 ## 0.3.0 — 2026-11-30 (preview, Windows and Linux)
 
 ### Added

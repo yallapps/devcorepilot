@@ -10,6 +10,7 @@ import { ProviderLabel, StatusBadge } from "../badges";
 import { ChangesDialog } from "../git/ChangesDialog";
 import { DiffDialog } from "../git/DiffDialog";
 import { WorktreeDialog } from "../git/WorktreeDialog";
+import { SessionOverlaps } from "../git/Overlaps";
 import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
 import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
@@ -211,6 +212,8 @@ export function SessionDetails({ session }: { session: Session }) {
       {session.provider !== "shell" && <SessionMemory session={session} />}
 
       <SessionGit session={session} />
+
+      <SessionOverlaps session={session} />
 
       <div>
         <SectionTitle>{t("layout.details.activity")}</SectionTitle>

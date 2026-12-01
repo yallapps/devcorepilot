@@ -33,6 +33,7 @@ const info = (over: Partial<MergeInfo> = {}): MergeInfo => ({
   mainBranch: "main",
   mainClean: true,
   blockers: [],
+  predictedConflicts: [],
   ...over,
 });
 
@@ -112,6 +113,26 @@ describe("WorktreeDialog", () => {
     await waitFor(() => expect(api.gitMerge).toHaveBeenCalledWith("p", "/wt", "dcp/feature", "main"));
     expect(await screen.findByRole("alert")).toHaveTextContent(/main is unchanged/);
     expect(screen.getByRole("alert")).toHaveTextContent("src/a.ts");
+  });
+
+  it("shows git's predicted conflicts before anything is merged", async () => {
+    api.gitMergeInfo.mockResolvedValue(info({ predictedConflicts: ["src/a.ts"] }));
+    wrap(<WorktreeDialog projectId="p" worktree="/wt" sessionLive={false} onClose={() => {}} />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/predicts a conflict on these files/);
+    expect(alert).toHaveTextContent("src/a.ts");
+    expect(api.gitMerge).not.toHaveBeenCalled();
+  });
+
+  it("says when git predicts a clean merge, and says nothing when git cannot tell", async () => {
+    api.gitMergeInfo.mockResolvedValue(info());
+    const { unmount } = wrap(<WorktreeDialog projectId="p" worktree="/wt" sessionLive={false} onClose={() => {}} />);
+    expect(await screen.findByText(/predicts this merge without conflict/)).toBeInTheDocument();
+    unmount();
+    api.gitMergeInfo.mockResolvedValue(info({ predictedConflicts: null }));
+    wrap(<WorktreeDialog projectId="p" worktree="/wt" sessionLive={false} onClose={() => {}} />);
+    await screen.findByRole("button", { name: /Merge into main/ });
+    expect(screen.queryByText(/predicts/)).toBeNull();
   });
 
   it("does not remove the worktree of a running session", async () => {
