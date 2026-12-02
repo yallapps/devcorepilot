@@ -23,9 +23,14 @@ macOS comes back once validated on a real Mac. **Dry run:** run the workflow man
    repository so far: then run `gh workflow run Release --ref vX.Y.Z`).
 4. Wait for the Release workflow, download the installer from the draft, check it against
    `SHA256SUMS.txt`, install it on a clean profile and run a session.
-5. Update `devcorepilot/latest.json` of the website (version, files, SHA-256), then publish the draft. Installed apps see the update from then on: they read
+5. Publish the draft. Installed apps see the update from then on: they read
    `releases/latest/download/latest.json`, and GitHub's "latest" never points to a draft or a
    pre-release.
+6. Publishing starts **Record release** (`record-release.yml` → `yallapps/release-workflows` `ingest-tauri.yml@v1`):
+   it checks the published files against `SHA256SUMS.txt`, writes `devcorepilot/latest.json` and `beta.json` on
+   yallapps.github.io (Windows installer plus the Linux packages, keys from the platform registry) and waits until the
+   site announces the new version. Needs the `YALLAPPS_BOT_KEY` secret. Dry run on a published release:
+   `gh workflow run "Record release" -f tag=vX.Y.Z -f dry-run=true`.
 
 ## Update signature (required)
 
