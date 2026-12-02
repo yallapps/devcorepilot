@@ -1,0 +1,58 @@
+// Messages of the conflict detection between sessions (B.3).
+// Files: lib/overlaps, components/git/Overlaps, components/git/WorktreeDialog.
+import { defineLocale, pluralEn, pluralFr } from "../define";
+
+export default defineLocale(
+  {
+    "overlaps.badgeConflict": "Conflict ahead",
+    "overlaps.badgeShared": "Shared files",
+    "overlaps.badgeTip": (v) =>
+      `${v.n} ${pluralEn(v.n, "file", "files")} also changed in ${v.other}. ${v.conflict ? "Git predicts a conflict." : "No conflict predicted from the commits."}`,
+    "overlaps.title": "Overlaps",
+    "overlaps.mainFolder": "main folder",
+    "overlaps.with": "With {name}",
+    "overlaps.sessionsThere": "Sessions there: {names}",
+    "overlaps.noSessionThere": "No running session there",
+    "overlaps.conflictOn": "Git predicts a conflict on:",
+    "overlaps.noConflict": "Git merges their commits without conflict.",
+    "overlaps.cannotPredict": "This git cannot predict conflicts (git 2.38 or later is needed).",
+    "overlaps.notYetCommitted": "Not committed yet: git can predict a conflict once these changes are committed.",
+    "overlaps.shared": (v) => `${v.n} ${pluralEn(v.n, "file", "files")} changed on both sides:`,
+    "overlaps.more": "+{n} more",
+    "overlaps.uncommitted": "Not committed yet, so not covered by the prediction: {files}",
+    "overlaps.measured": "Measured by git. Nothing is changed.",
+    "overlaps.toastTitle": "Conflict ahead: {a} and {b}",
+    "overlaps.toastBody": "Git predicts a conflict on {files} when their work is merged.",
+    "overlaps.mergePredicted": "Git predicts a conflict on these files if you merge now:",
+    "overlaps.mergePredictedHelp": "The merge would stop and be cancelled. Resolve them on the branch first (for example ask the agent to merge {base} into {branch}).",
+    "overlaps.mergeClean": "Git predicts this merge without conflict.",
+    "overlaps.worktreeChip": (v) => `Shared files with ${v.n} other ${pluralEn(v.n, "folder", "folders")}`,
+    "overlaps.worktreeChipConflict": (v) => `Conflict ahead with ${v.n} other ${pluralEn(v.n, "folder", "folders")}`,
+  },
+  {
+    "overlaps.badgeConflict": "Conflit prévu",
+    "overlaps.badgeShared": "Fichiers en commun",
+    "overlaps.badgeTip": (v) =>
+      `${v.n} ${pluralFr(v.n, "fichier aussi modifié", "fichiers aussi modifiés")} dans ${v.other}. ${v.conflict ? "Git prévoit un conflit." : "Aucun conflit prévu d’après les commits."}`,
+    "overlaps.title": "Chevauchements",
+    "overlaps.mainFolder": "dossier principal",
+    "overlaps.with": "Avec {name}",
+    "overlaps.sessionsThere": "Sessions dans ce dossier : {names}",
+    "overlaps.noSessionThere": "Aucune session en cours dans ce dossier",
+    "overlaps.conflictOn": "Git prévoit un conflit sur :",
+    "overlaps.noConflict": "Git fusionne leurs commits sans conflit.",
+    "overlaps.cannotPredict": "Cette version de git ne sait pas prévoir les conflits (git 2.38 ou plus récent).",
+    "overlaps.notYetCommitted": "Pas encore commité : git pourra prévoir un conflit une fois ces modifications commitées.",
+    "overlaps.shared": (v) => `${v.n} ${pluralFr(v.n, "fichier modifié", "fichiers modifiés")} des deux côtés :`,
+    "overlaps.more": "+{n} autres",
+    "overlaps.uncommitted": "Pas encore commité, donc non couvert par la prévision : {files}",
+    "overlaps.measured": "Mesuré par git. Rien n’est modifié.",
+    "overlaps.toastTitle": "Conflit prévu : {a} et {b}",
+    "overlaps.toastBody": "Git prévoit un conflit sur {files} quand leur travail sera fusionné.",
+    "overlaps.mergePredicted": "Git prévoit un conflit sur ces fichiers si vous fusionnez maintenant :",
+    "overlaps.mergePredictedHelp": "La fusion s’arrêterait et serait annulée. Résolvez-les d’abord sur la branche (par exemple demandez à l’agent de fusionner {base} dans {branch}).",
+    "overlaps.mergeClean": "Git prévoit cette fusion sans conflit.",
+    "overlaps.worktreeChip": (v) => `Fichiers en commun avec ${v.n} ${pluralFr(v.n, "autre dossier", "autres dossiers")}`,
+    "overlaps.worktreeChipConflict": (v) => `Conflit prévu avec ${v.n} ${pluralFr(v.n, "autre dossier", "autres dossiers")}`,
+  },
+);

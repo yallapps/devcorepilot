@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.0 — 2026-12-01 (preview, Windows and Linux)
+
+### Added
+- **Conflicts between sessions.** When agents work in several worktrees of a project, DevCorePilot shows which files
+  more than one of them changed and the conflicts git predicts when their work is merged (`git merge-tree`), on
+  the session list, in the session details, in the Worktrees tab and in the merge dialog before anything is
+  merged. Measured by git; nothing is changed. Uncommitted changes are listed but not predicted.
+- **Terminal font setting** (Settings › Terminal): any common monospace font installed on the computer, with a live
+  sample; Cascadia Mono by default.
+
+### Changed
+- Dark theme: black and neutral surfaces (no blue tint), black terminals.
+- Sidebar: running sessions grouped by project, with their agent, measured status and worktree; the session shown
+  in the workspace is highlighted.
+
+### Fixed
+- New session: choosing a folder that is already a project selects it instead of failing with "already registered";
+  the folder warning then follows the folder actually chosen (it could still describe the project selected by
+  default, or a worktree of another project). The warning now names the sessions already running there and ignores
+  archived ones.
+
 ## 0.3.0 — 2026-11-30 (preview, Windows and Linux)
 
 ### Added

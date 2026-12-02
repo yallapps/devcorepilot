@@ -1,0 +1,41 @@
+name: Record release
+
+# When a maintainer publishes a release (after checking the draft built by release.yml), the YallApps platform
+# workflow checks the published files against SHA256SUMS.txt, writes devcorepilot/latest.json (and beta.json) on
+# yallapps.github.io and verifies that the site announces the new version. DevCorePilot keeps its own signed
+# Tauri updater; nothing here builds or signs anything.
+#
+# Needs the YALLAPPS_BOT_KEY secret (yallapps-bot GitHub App private key) and the YALLAPPS_BOT_CLIENT_ID variable.
+# Dry run on an already published release: Actions › Record release › Run workflow, with the tag and "dry run".
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (e.g. v0.4.0)
+        required: true
+      dry-run:
+        description: Only show the site changes
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write # platform ingest (GitHub OIDC), once enabled
+
+concurrency:
+  group: record-release
+  cancel-in-progress: false
+
+jobs:
+  record:
+    uses: yallapps/release-workflows/.github/workflows/ingest-tauri.yml@v1
+    with:
+      app: devcorepilot
+      bot-client-id: ${{ vars.YALLAPPS_BOT_CLIENT_ID }}
+      tag: ${{ inputs.tag || github.event.release.tag_name }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run }}
+      platform-ref: v1
+    secrets:
+      YALLAPPS_BOT_KEY: ${{ secrets.YALLAPPS_BOT_KEY }}

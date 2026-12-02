@@ -561,6 +561,9 @@ pub struct MergeInfo {
     pub main_clean: bool,
     /// Why the merge cannot be proposed right now (empty = it can).
     pub blockers: Vec<String>,
+    /// Files git predicts as conflicting for this merge (`git merge-tree`, nothing touched);
+    /// `None` when this git cannot tell.
+    pub predicted_conflicts: Option<Vec<String>>,
 }
 
 /// What merging `branch` (checked out in `worktree`) into `base` would do, as reported by git.
@@ -619,6 +622,11 @@ pub fn merge_info(main: &Path, worktree: &Path, branch: &str, base: &str) -> App
         main_branch: mn.branch.clone(),
         main_clean: !tracked_dirty(&mn),
         blockers,
+        predicted_conflicts: if ahead > 0 {
+            predicted_conflicts(main, base, branch)
+        } else {
+            Some(vec![])
+        },
     })
 }
 
@@ -664,6 +672,206 @@ pub fn merge(main: &Path, worktree: &Path, branch: &str, base: &str) -> AppResul
     Ok(MergeOutcome::Conflict {
         files,
         message: out.trim().to_string(),
+    })
+}
+
+// ───────────── Overlaps between worktrees (B.3, TD-032) ─────────────
+// Measured by git only: which files two working folders of the same repository both changed since
+// their common commit, and which of them git itself predicts as conflicting when their commits are
+// merged (`git merge-tree --write-tree`, git 2.38+). No working folder, index or ref is touched;
+// merge-tree only adds unreferenced objects to the object store (removed by git's own gc).
+
+/// Most worktrees compared in one pass (n·(n−1)/2 pairs).
+const MAX_OVERLAP_WORKTREES: usize = 12;
+/// Most shared files reported per pair.
+const MAX_SHARED_FILES: usize = 200;
+
+fn full_head(worktree: &Path) -> Option<String> {
+    git(worktree, &["rev-parse", "--verify", "-q", "HEAD"])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+fn merge_base(repo: &Path, a: &str, b: &str) -> Option<String> {
+    git(repo, &["merge-base", a, b])
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+}
+
+/// Files of `worktree` that differ from `base`: committed, staged and unstaged changes of tracked
+/// files (`git diff <base>` compares the working folder), plus untracked files. Renames count as
+/// two paths (old and new).
+pub fn changed_since(worktree: &Path, base: &str) -> AppResult<Vec<String>> {
+    let out = git(
+        worktree,
+        &["diff", "--name-only", "--no-renames", "-z", base, "--"],
+    )?;
+    let mut files: Vec<String> = out
+        .split('\0')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    files.extend(
+        status(worktree)?
+            .files
+            .into_iter()
+            .filter(|f| f.kind == "untracked")
+            .map(|f| f.path),
+    );
+    files.sort();
+    files.dedup();
+    Ok(files)
+}
+
+/// What git predicts when merging two commits, without touching any working folder:
+/// `Some(files)` (empty = merges cleanly), `None` when this git cannot tell (older than 2.38).
+pub fn predicted_conflicts(repo: &Path, a: &str, b: &str) -> Option<Vec<String>> {
+    let (ok, out, _) = git_raw(
+        repo,
+        &[
+            "merge-tree",
+            "--write-tree",
+            "--name-only",
+            "--no-messages",
+            "-z",
+            a,
+            b,
+        ],
+    )
+    .ok()?;
+    let mut parts = out.split('\0').filter(|s| !s.is_empty());
+    // First the tree id, then one conflicted path per entry.
+    let tree = parts.next()?;
+    if tree.len() < 40 || !tree.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut files: Vec<String> = parts.map(str::to_string).collect();
+    files.sort();
+    files.dedup();
+    match (ok, files.is_empty()) {
+        (true, _) => Some(vec![]),
+        (false, false) => Some(files),
+        // Failed without naming a file: not a prediction (unknown option, bad revision…).
+        (false, true) => None,
+    }
+}
+
+#[derive(Debug, Serialize, Clone, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlapSide {
+    pub path: String,
+    pub branch: Option<String>,
+    pub is_main: bool,
+    /// Shared files that are not committed yet in this folder.
+    pub uncommitted: Vec<String>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Overlap {
+    pub a: OverlapSide,
+    pub b: OverlapSide,
+    /// Files both folders changed since their common commit (measured, may be truncated).
+    pub shared: Vec<String>,
+    pub shared_total: usize,
+    /// Files git predicts as conflicting when the two folders' commits are merged.
+    /// `None`: git cannot predict it (older than 2.38). Uncommitted changes are not covered.
+    pub conflicts: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct OverlapReport {
+    /// Working folders compared (main folder first).
+    pub folders: Vec<String>,
+    /// Worktrees left out because there were more than the per-pass limit.
+    pub skipped: usize,
+    pub overlaps: Vec<Overlap>,
+}
+
+/// Compares every pair of working folders of the repository (main folder and worktrees).
+pub fn overlaps(repo: &Path) -> AppResult<OverlapReport> {
+    let all: Vec<Worktree> = worktrees(repo)?
+        .into_iter()
+        .filter(|w| !w.prunable && Path::new(&w.path).is_dir())
+        .collect();
+    let skipped = all.len().saturating_sub(MAX_OVERLAP_WORKTREES);
+    let list: Vec<(Worktree, String)> = all
+        .into_iter()
+        .take(MAX_OVERLAP_WORKTREES)
+        .filter_map(|w| full_head(Path::new(&w.path)).map(|h| (w, h)))
+        .collect();
+    // Uncommitted files of each folder (tracked changes and untracked files).
+    let dirty: Vec<Vec<String>> = list
+        .iter()
+        .map(|(w, _)| {
+            status(Path::new(&w.path))
+                .map(|s| {
+                    s.files
+                        .into_iter()
+                        .flat_map(|f| std::iter::once(f.path).chain(f.orig_path))
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let mut changed: std::collections::HashMap<(usize, String), Vec<String>> =
+        std::collections::HashMap::new();
+    let mut get_changed = |i: usize, base: &str| -> AppResult<Vec<String>> {
+        if let Some(v) = changed.get(&(i, base.to_string())) {
+            return Ok(v.clone());
+        }
+        let v = changed_since(Path::new(&list[i].0.path), base)?;
+        changed.insert((i, base.to_string()), v.clone());
+        Ok(v)
+    };
+    let mut overlaps = Vec::new();
+    for i in 0..list.len() {
+        for j in i + 1..list.len() {
+            let (ha, hb) = (&list[i].1, &list[j].1);
+            let Some(base) = merge_base(repo, ha, hb) else {
+                continue;
+            };
+            let fa = get_changed(i, &base)?;
+            let fb = get_changed(j, &base)?;
+            let shared: Vec<String> = fa
+                .iter()
+                .filter(|f| fb.binary_search(f).is_ok())
+                .cloned()
+                .collect();
+            if shared.is_empty() {
+                continue;
+            }
+            let side = |k: usize| OverlapSide {
+                path: list[k].0.path.clone(),
+                branch: list[k].0.branch.clone(),
+                is_main: list[k].0.is_main,
+                uncommitted: shared
+                    .iter()
+                    .filter(|f| dirty[k].contains(f))
+                    .cloned()
+                    .collect(),
+            };
+            let conflicts = if ha == hb {
+                Some(vec![])
+            } else {
+                predicted_conflicts(repo, ha, hb)
+            };
+            overlaps.push(Overlap {
+                a: side(i),
+                b: side(j),
+                shared_total: shared.len(),
+                shared: shared.into_iter().take(MAX_SHARED_FILES).collect(),
+                conflicts,
+            });
+        }
+    }
+    Ok(OverlapReport {
+        folders: list.iter().map(|(w, _)| w.path.clone()).collect(),
+        skipped,
+        overlaps,
     })
 }
 
@@ -863,6 +1071,122 @@ world
         worktree_remove(r, &wt).unwrap();
         assert!(branch_delete(r, "dcp/feature").is_err());
         assert!(branch_exists(r, "dcp/feature"));
+    }
+
+    fn write(p: &Path, s: &str) {
+        std::fs::write(p, s).unwrap();
+    }
+
+    fn commit_all(r: &Path, msg: &str) {
+        git(r, &["add", "-A"]).unwrap();
+        git(r, &["commit", "-q", "-m", msg]).unwrap();
+    }
+
+    #[test]
+    fn overlaps_between_worktrees() {
+        if version().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let r = &dir.path().join("repo");
+        std::fs::create_dir(r).unwrap();
+        init_repo(r);
+        write(&r.join("a.txt"), "1\n2\n3\n4\n5\n6\n7\n8\n");
+        write(&r.join("b.txt"), "b\n");
+        commit_all(r, "init");
+        let w1 = dir.path().join("w1");
+        let w2 = dir.path().join("w2");
+        worktree_add(r, &w1, "dcp/one", true, Some("main")).unwrap();
+        worktree_add(r, &w2, "dcp/two", true, Some("main")).unwrap();
+        for w in [&w1, &w2] {
+            git(w, &["config", "user.email", "t@example.com"]).unwrap();
+            git(w, &["config", "user.name", "T"]).unwrap();
+        }
+        assert!(
+            overlaps(r).unwrap().overlaps.is_empty(),
+            "nothing changed yet"
+        );
+        assert_eq!(overlaps(r).unwrap().folders.len(), 3);
+
+        // Different files: no overlap.
+        write(&w1.join("b.txt"), "b1\n");
+        write(&w2.join("new.txt"), "n\n");
+        assert!(overlaps(r).unwrap().overlaps.is_empty());
+
+        // Same file, uncommitted on both sides: shared, flagged as uncommitted, nothing to predict
+        // from the commits (both still on the same commit).
+        write(&w1.join("a.txt"), "1 one\n2\n3\n4\n5\n6\n7\n8\n");
+        write(&w2.join("a.txt"), "1\n2\n3\n4\n5\n6\n7\n8 two\n");
+        let rep = overlaps(r).unwrap();
+        assert_eq!(rep.overlaps.len(), 1, "{rep:?}");
+        let o = &rep.overlaps[0];
+        assert_eq!(o.shared, vec!["a.txt".to_string()]);
+        assert_eq!(o.a.uncommitted, vec!["a.txt".to_string()]);
+        assert_eq!(o.b.uncommitted, vec!["a.txt".to_string()]);
+        assert_eq!(o.conflicts, Some(vec![]));
+        assert!(
+            o.a.branch.as_deref() == Some("dcp/one") && o.b.branch.as_deref() == Some("dcp/two")
+        );
+
+        // Committed, different lines of the same file: shared but git merges it cleanly.
+        commit_all(&w1, "one");
+        commit_all(&w2, "two");
+        let rep = overlaps(r).unwrap();
+        let o = &rep.overlaps[0];
+        assert_eq!(o.shared, vec!["a.txt".to_string()]);
+        assert!(o.a.uncommitted.is_empty() && o.b.uncommitted.is_empty());
+        assert_eq!(o.conflicts, Some(vec![]), "different lines merge cleanly");
+
+        // Same line changed on both sides: git predicts the conflict; nothing was touched.
+        write(&w1.join("a.txt"), "1 one\n2\n3\n4 ONE\n5\n6\n7\n8\n");
+        write(&w2.join("a.txt"), "1\n2\n3\n4 TWO\n5\n6\n7\n8 two\n");
+        commit_all(&w1, "one again");
+        commit_all(&w2, "two again");
+        let heads = (full_head(&w1), full_head(&w2), full_head(r));
+        let rep = overlaps(r).unwrap();
+        let o = &rep.overlaps[0];
+        assert_eq!(o.conflicts, Some(vec!["a.txt".to_string()]));
+        assert_eq!(
+            heads,
+            (full_head(&w1), full_head(&w2), full_head(r)),
+            "no ref moved"
+        );
+        for w in [r.as_path(), &w1, &w2] {
+            assert!(status(w).unwrap().clean, "no folder touched");
+        }
+
+        // The main folder counts too: an uncommitted edit there overlaps with both branches.
+        write(&r.join("a.txt"), "main\n");
+        let rep = overlaps(r).unwrap();
+        assert_eq!(rep.overlaps.len(), 3);
+        assert!(
+            rep.overlaps
+                .iter()
+                .filter(|o| o.a.is_main)
+                .all(|o| o.a.uncommitted == vec!["a.txt".to_string()])
+        );
+        git(r, &["checkout", "--", "a.txt"]).unwrap();
+
+        // The proposed merge shows git's prediction before anything is merged.
+        let info = merge_info(r, &w1, "dcp/one", "main").unwrap();
+        assert_eq!(info.predicted_conflicts, Some(vec![]));
+        git(r, &["merge", "-q", "--no-ff", "--no-edit", "dcp/two"]).unwrap();
+        let info = merge_info(r, &w1, "dcp/one", "main").unwrap();
+        assert_eq!(info.predicted_conflicts, Some(vec!["a.txt".to_string()]));
+    }
+
+    #[test]
+    fn predicted_conflicts_rejects_bad_revisions() {
+        if version().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let r = dir.path();
+        init_repo(r);
+        write(&r.join("a.txt"), "1\n");
+        commit_all(r, "init");
+        assert_eq!(predicted_conflicts(r, "HEAD", "HEAD"), Some(vec![]));
+        assert_eq!(predicted_conflicts(r, "HEAD", "no-such-branch"), None);
     }
 
     #[test]

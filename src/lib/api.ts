@@ -8,6 +8,7 @@ import type {
   ShellInfo,
   Commit,
   MergeInfo,
+  OverlapReport,
   MergeOutcome,
   WorktreeRemoved,
   CreateSessionRequest,
@@ -124,6 +125,7 @@ export const api = {
   gitCommit: (projectId: string, message: string, worktree?: string) => call<string>("git_commit", { projectId, worktree, message }),
   gitDiscard: (projectId: string, file: string, worktree?: string) => call<void>("git_discard", { projectId, worktree, file }),
   gitMergeInfo: (projectId: string, worktree: string) => call<MergeInfo>("git_merge_info", { projectId, worktree }),
+  gitOverlaps: (projectId: string) => call<OverlapReport>("git_overlaps", { projectId }),
   gitMerge: (projectId: string, worktree: string, branch: string, base: string) =>
     call<MergeOutcome>("git_merge", { projectId, worktree, branch, base }),
 

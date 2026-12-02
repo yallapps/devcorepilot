@@ -306,6 +306,7 @@ pub fn run() {
             commands::git_commit,
             commands::git_discard,
             commands::git_merge_info,
+            commands::git_overlaps,
             commands::git_merge,
             commands::codex_hooks_status,
             commands::codex_hooks_install,

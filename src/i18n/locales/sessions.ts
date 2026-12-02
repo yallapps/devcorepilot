@@ -39,7 +39,7 @@ export default defineLocale(
     "sessions.new.claudeTrust": "Claude Code asks whether you trust this new folder: answer it in the terminal.",
     "sessions.new.secretsInjected": "Secrets from the keychain set as environment variables:",
     "sessions.new.conflict": (v) =>
-      `${v.n} running ${pluralEn(v.n, "session already works", "sessions already work")} in this folder. Agents editing the same files can conflict — consider a separate Git worktree.`,
+      `Already running in this folder: ${v.names}. Agents editing the same files can conflict — consider a separate Git worktree.`,
     "sessions.new.sessionName": "Session name",
     "sessions.new.namePlaceholder": "e.g. Refactor auth middleware",
     "sessions.new.initialPrompt": "Initial prompt",
@@ -233,7 +233,7 @@ export default defineLocale(
     "sessions.new.claudeTrust": "Claude Code demande si vous faites confiance à ce nouveau dossier : répondez dans le terminal.",
     "sessions.new.secretsInjected": "Secrets du trousseau définis comme variables d’environnement :",
     "sessions.new.conflict": (v) =>
-      `${v.n} ${pluralFr(v.n, "session en cours travaille", "sessions en cours travaillent")} déjà dans ce dossier. Des agents qui modifient les mêmes fichiers peuvent entrer en conflit — envisagez un worktree Git séparé.`,
+      `Déjà en cours dans ce dossier : ${v.names}. Des agents qui modifient les mêmes fichiers peuvent entrer en conflit — envisagez un worktree Git séparé.`,
     "sessions.new.sessionName": "Nom de la session",
     "sessions.new.namePlaceholder": "ex. Refonte du middleware d’authentification",
     "sessions.new.initialPrompt": "Prompt initial",

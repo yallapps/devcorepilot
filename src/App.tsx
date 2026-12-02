@@ -23,6 +23,7 @@ import { WorkspacePage } from "./pages/Workspace";
 import { useT } from "./i18n";
 import { LanguageSync } from "./i18n/LanguageSync";
 import { UpdateBanner } from "./components/UpdateBanner";
+import { OverlapWatcher } from "./components/git/Overlaps";
 import { useApp } from "./stores/app";
 
 function Toaster() {
@@ -252,6 +253,7 @@ export default function App() {
       {/* Mounted once settings are loaded: document language + native texts (B.9). */}
       <LanguageSync />
       <UpdateBanner />
+      <OverlapWatcher />
     </TooltipProvider>
   );
 }

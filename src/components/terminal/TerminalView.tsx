@@ -11,6 +11,7 @@ import { copyText, pasteText, terminalClipboardAction } from "../../lib/clipboar
 import { tr, useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, Input } from "../ui";
+import { TERMINAL_FONT_SETTING, terminalFontStack } from "../../lib/fonts";
 
 function themeFromCss(): ITheme {
   const css = getComputedStyle(document.documentElement);
@@ -22,8 +23,8 @@ function themeFromCss(): ITheme {
     cursor: v("--accent"),
     cursorAccent: v("--term-bg"),
     selectionBackground: light ? "rgba(91,76,240,0.22)" : "rgba(123,108,255,0.32)",
-    black: light ? "#1f2328" : "#1b1f27",
-    brightBlack: light ? "#57606a" : "#5c6577",
+    black: light ? "#1f2328" : "#1e1e1e",
+    brightBlack: light ? "#57606a" : "#666666",
     red: "#f26d6d",
     brightRed: "#ff8a8a",
     green: light ? "#1a7f37" : "#3ecf8e",
@@ -36,7 +37,7 @@ function themeFromCss(): ITheme {
     brightMagenta: "#cfb3ff",
     cyan: light ? "#1b7c83" : "#4fd1c5",
     brightCyan: "#7ee8de",
-    white: light ? "#6e7781" : "#c9d1d9",
+    white: light ? "#6e7781" : "#d4d4d4",
     brightWhite: light ? "#8c959f" : "#ffffff",
   };
 }
@@ -62,6 +63,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
   const toast = useApp((s) => s.toast);
   const backendEpoch = useApp((s) => s.backendEpoch);
   const fontSize = Number(settings["terminal.fontSize"] ?? 13);
+  const fontFamily = terminalFontStack(settings[TERMINAL_FONT_SETTING]);
   const scrollback = Number(settings["terminal.scrollback"] ?? 10000);
 
   // Create the xterm instance once per session.
@@ -70,7 +72,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     const term = new Terminal({
       allowProposedApi: true,
       cursorBlink: true,
-      fontFamily: getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace",
+      fontFamily,
       fontSize,
       lineHeight: 1.2,
       scrollback,
@@ -153,8 +155,9 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     if (!t) return;
     t.options.theme = themeFromCss();
     t.options.fontSize = fontSize;
+    t.options.fontFamily = fontFamily;
     fitRef.current?.fit();
-  }, [theme, fontSize]);
+  }, [theme, fontSize, fontFamily]);
 
   // Ended session opened in a fresh view: replay the output saved on disk (read-only).
   const hadLive = useRef(false);

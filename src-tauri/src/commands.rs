@@ -888,6 +888,24 @@ pub async fn git_merge_info(
     .await
 }
 
+/// Files changed in more than one working folder of the project's repository, and the conflicts
+/// git predicts between them (B.3). Read-only for the folders, the index and the refs.
+#[tauri::command]
+pub async fn git_overlaps(
+    state: State<'_, Arc<AppState>>,
+    project_id: String,
+) -> AppResult<git::OverlapReport> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let root = authorize_repo(&st, &project_id, None)?;
+        if !git::is_repo(&root) {
+            return Ok(git::OverlapReport::default());
+        }
+        git::overlaps(&root)
+    })
+    .await
+}
+
 /// Merges the worktree's branch into its base in the main folder, after the user confirmed the
 /// exact branch names shown by `git_merge_info` (they are checked again here).
 #[tauri::command]
