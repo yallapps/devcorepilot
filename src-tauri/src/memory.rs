@@ -649,19 +649,22 @@ pub fn summarize_session(db: &Database, data_dir: &Path, session_id: &str) -> Ap
     let schema_file = dir.join("summary-schema.json");
     std::fs::write(&schema_file, summary_schema().to_string())?;
     let model = summary_model(db, provider);
-    let (program, prefix) = detect::spawn_target(&exe);
+    let (program, mut prefix) = detect::spawn_target(&exe);
+    let args = summary_args(provider, &psid, model.as_deref(), &schema_file);
+    let launcher: Vec<(String, String)> = if detect::is_cmd_fallback(&prefix) {
+        detect::check_cmd_safe(&args).map_err(AppError::Validation)?;
+        detect::cmd_launcher_env(&mut prefix).into_iter().collect()
+    } else {
+        Vec::new()
+    };
     let mut cmd = std::process::Command::new(&program);
-    cmd.args(
-        prefix
-            .iter()
-            .chain(summary_args(provider, &psid, model.as_deref(), &schema_file).iter()),
-    )
-    .current_dir(&s.cwd)
-    .env_clear()
-    .envs(crate::session::agent_environment(&[]))
-    .stdin(std::process::Stdio::null())
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::piped());
+    cmd.args(prefix.iter().chain(args.iter()))
+        .current_dir(&s.cwd)
+        .env_clear()
+        .envs(crate::session::agent_environment(&launcher))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

@@ -651,9 +651,11 @@ impl SessionManager {
             .chain(spec.env.iter().cloned())
             .collect();
 
-        let (program, prefix) = detect::spawn_target(&spec.program);
+        let (program, mut prefix) = detect::spawn_target(&spec.program);
+        let mut launch_env = launch_env;
         if detect::is_cmd_fallback(&prefix) {
             detect::check_cmd_safe(&spec.args).map_err(AppError::Validation)?;
+            launch_env.extend(detect::cmd_launcher_env(&mut prefix));
         }
         let spawn_spec = SpawnSpec {
             program: program.to_string_lossy().into_owned(),
