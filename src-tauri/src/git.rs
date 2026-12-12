@@ -182,7 +182,7 @@ pub fn parse_status(out: &str) -> GitStatus {
 }
 
 pub fn diff(repo: &Path, file: Option<&str>, staged: bool) -> AppResult<String> {
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff"];
+    let mut args = vec![LITERAL, "diff", "--no-color", "--no-ext-diff"];
     if staged {
         args.push("--cached");
     }
@@ -978,6 +978,10 @@ mod tests {
         assert!(staged("x[ab].txt") && !staged("xa.txt") && !staged("xb.txt"));
         unstage(r, &["x[ab].txt".into()]).unwrap();
         assert!(!staged("x[ab].txt"));
+        // The diff of the picked file shows that file only.
+        std::fs::write(r.join("xa.txt"), "other\n").unwrap();
+        let d = diff(r, Some("x[ab].txt"), false).unwrap();
+        assert!(d.contains("x[ab].txt") && !d.contains("xa.txt"), "{d}");
     }
 
     fn init_repo(r: &Path) {
