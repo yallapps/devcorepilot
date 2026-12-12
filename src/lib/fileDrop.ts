@@ -1,9 +1,13 @@
 // Files dropped on a terminal (point 4): their paths are inserted at the prompt, as a paste —
 // never followed by Enter. Claude Code reads an image from its path.
 
-/** A path as typed in a prompt: quoted when it holds spaces or quotes. */
+/**
+ * A path as typed in a prompt: quoted when it holds spaces or quotes, never escaped (a backslash is
+ * a Windows separator). A path holding a double quote (not possible on Windows) gets single quotes.
+ */
 export function quotePath(p: string): string {
-  return /[\s"'`&()^;]/.test(p) ? `"${p.replace(/"/g, '\\"')}"` : p;
+  if (!/[\s"'`&()^;]/.test(p)) return p;
+  return p.includes('"') && !p.includes("'") ? `'${p}'` : `"${p}"`;
 }
 
 /** Text inserted for dropped files, followed by a space so the user can keep typing. */

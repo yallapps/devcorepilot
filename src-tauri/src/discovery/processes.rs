@@ -594,11 +594,11 @@ mod live_probe {
         );
         for a in found {
             eprintln!(
-                "{:?} pid={} launcher={:?} id={:?} cwd={:?}",
+                "{:?} pid={} launcher={:?} session id known={} cwd={:?}",
                 a.provider,
                 a.pid,
                 a.launcher,
-                a.session_id.map(|s| s[..8.min(s.len())].to_string()),
+                a.session_id.is_some(),
                 a.cwd
             );
         }

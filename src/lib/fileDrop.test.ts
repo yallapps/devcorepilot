@@ -5,6 +5,8 @@ describe("file drop on a terminal", () => {
   it("inserts the paths, quoted when needed, then a space — never a line break", () => {
     expect(quotePath("C:/Dev/app/shot.png")).toBe("C:/Dev/app/shot.png");
     expect(quotePath("C:/Users/me/My Pictures/a b.png")).toBe('"C:/Users/me/My Pictures/a b.png"');
+    expect(quotePath("C:\\Users\\me\\a b.png")).toBe('"C:\\Users\\me\\a b.png"');
+    expect(quotePath('/tmp/say "hi".png')).toBe(`'/tmp/say "hi".png'`);
     expect(dropText(["C:/a.png", "C:/x y/b.txt"])).toBe('C:/a.png "C:/x y/b.txt" ');
     expect(dropText(["", "  "])).toBe("");
     expect(dropText(["C:/a.png"])).not.toMatch(/[\r\n]/);
