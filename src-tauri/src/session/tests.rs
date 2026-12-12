@@ -499,8 +499,9 @@ fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
         .spawn()
         .unwrap();
     #[cfg(not(windows))]
+    // `; true` keeps the shell itself running (a lone last command would replace it).
     let mut agent = std::process::Command::new("sh")
-        .args(["-c", "sleep 30"])
+        .args(["-c", "sleep 30; true"])
         .spawn()
         .unwrap();
     mgr.db
