@@ -8,6 +8,9 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../lib/api";
 import { copyText, pasteText, terminalClipboardAction } from "../../lib/clipboard";
+import { dropHits, dropText } from "../../lib/fileDrop";
+import { isTauri } from "../../lib/api";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { tr, useT } from "../../i18n";
 import { useApp } from "../../stores/app";
 import { Button, Input } from "../ui";
@@ -71,6 +74,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
   const fitRef = useRef<FitAddon | null>(null);
   const searchRef = useRef<SearchAddon | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [query, setQuery] = useState("");
   const settings = useApp((s) => s.settings);
   const theme = useApp((s) => s.theme);
@@ -126,7 +130,11 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
             void copyText(term.getSelection());
             term.clearSelection();
           } else {
-            void pasteText().then((t) => t && term.paste(t));
+            void pasteText().then((text) => {
+              if (text) term.paste(text);
+              // An image cannot travel as text: Claude Code reads it from the clipboard itself.
+              else toast({ kind: "info", title: tr("layout.term.noTextToPaste"), body: tr("layout.term.imageHint") });
+            });
           }
         }
         return false;
@@ -166,6 +174,32 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionId]);
+
+  // Files dropped from the file manager: their paths go to the prompt (a paste, no Enter).
+  useEffect(() => {
+    if (!isTauri || !live) return;
+    let off: (() => void) | undefined;
+    let disposed = false;
+    void getCurrentWebview()
+      .onDragDropEvent((ev) => {
+        const el = host.current;
+        const p = ev.payload;
+        if (!el || p.type === "leave") return setDragOver(false);
+        const inside = dropHits(el, p.position);
+        if (p.type !== "drop") return setDragOver(inside);
+        setDragOver(false);
+        const text = inside ? dropText(p.paths) : "";
+        if (text && termRef.current) {
+          termRef.current.paste(text);
+          termRef.current.focus();
+        }
+      })
+      .then((u) => (disposed ? u() : (off = u)), () => {});
+    return () => {
+      disposed = true;
+      off?.();
+    };
+  }, [live, sessionId]);
 
   // Theme / font changes.
   useEffect(() => {
@@ -263,6 +297,11 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
   return (
     <div className="relative h-full w-full bg-[var(--term-bg)]" onMouseDown={onFocus}>
       <div ref={host} className="h-full w-full" data-testid="terminal-host" />
+      {dragOver && (
+        <div className="pointer-events-none absolute inset-1 z-10 flex items-end justify-center rounded-md border-2 border-dashed border-accent/70 bg-accent/5 pb-4">
+          <span className="rounded bg-panel px-2 py-1 text-xs text-accent shadow-panel">{t("layout.term.dropHere")}</span>
+        </div>
+      )}
       {searchOpen && (
         <div className="absolute right-3 top-2 z-10 flex items-center gap-1 rounded-md border border-border-strong bg-panel p-1 shadow-panel">
           <Input
