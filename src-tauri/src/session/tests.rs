@@ -548,7 +548,7 @@ fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
 }
 
 #[test]
-fn a_delivered_prompt_is_never_offered_again_even_if_it_cannot_be_recorded() {
+fn a_queued_prompt_is_offered_once_to_the_conversation_the_user_follows() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"
     } else {
@@ -577,31 +577,32 @@ fn a_delivered_prompt_is_never_offered_again_even_if_it_cannot_be_recorded() {
         .unwrap();
     // A helper thread sharing the session's hooks never gets the user's queued prompt.
     assert_eq!(mgr.turn_end_reply(&stop("thread-helper", None)), None);
+    // The prompt is marked sent before it leaves: if that cannot be written, nothing is offered.
+    let set_trigger = |on: bool| {
+        mgr.db
+            .with(|c| {
+                c.execute_batch(if on {
+                    "CREATE TRIGGER no_sent BEFORE UPDATE OF status ON prompt_queue_items
+                     WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+                } else {
+                    "DROP TRIGGER no_sent;"
+                })?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    set_trigger(true);
+    assert_eq!(mgr.turn_end_reply(&stop("thread-main", None)), None);
+    set_trigger(false);
     let reply = mgr.turn_end_reply(&stop("thread-main", None)).unwrap();
-    // The agent got it, but the database refuses the "sent" mark.
-    mgr.db
-        .with(|c| {
-            c.execute_batch(
-                "CREATE TRIGGER no_sent BEFORE UPDATE OF status ON prompt_queue_items
-                 WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
-            )?;
-            Ok(())
-        })
-        .unwrap();
+    // A helper thread's Stop in between does not settle the main thread's offer.
+    mgr.handle_hook(stop("thread-helper", None));
     mgr.handle_hook(stop("thread-main", Some(&reply)));
     assert_eq!(
         mgr.turn_end_reply(&stop("thread-main", None)),
         None,
-        "not offered a second time"
+        "never offered a second time"
     );
-    // Once the database works again, the mark is written.
-    mgr.db
-        .with(|c| {
-            c.execute_batch("DROP TRIGGER no_sent;")?;
-            Ok(())
-        })
-        .unwrap();
-    assert_eq!(mgr.turn_end_reply(&stop("thread-main", None)), None);
     let items = mgr
         .db
         .with(|c| crate::features::queue_list(c, &rec.id))

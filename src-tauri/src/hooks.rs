@@ -126,16 +126,19 @@ impl HookServer {
                             if constant_time_eq(msg.token.as_bytes(), expected.as_bytes()) {
                                 let received = std::time::Instant::now();
                                 let want = msg.want_reply;
-                                let HookAnswer { reply, then } = handler(msg);
+                                let HookAnswer { mut reply, then } = handler(msg);
                                 let mut delivered = false;
                                 if want {
+                                    // Too late (a second of margin under the relay's own wait):
+                                    // not sent at all, so what is sent and what is recorded agree.
+                                    if received.elapsed() + Duration::from_secs(1) >= REPLY_TIMEOUT
+                                    {
+                                        reply = None;
+                                    }
                                     let line =
                                         serde_json::json!({ "block": reply }).to_string() + "\n";
-                                    // A second of margin under the relay's own wait.
                                     delivered = writer.write_all(line.as_bytes()).is_ok()
-                                        && reply.is_some()
-                                        && received.elapsed() + Duration::from_secs(1)
-                                            < REPLY_TIMEOUT;
+                                        && reply.is_some();
                                 }
                                 if let Some(then) = then {
                                     then(delivered);
