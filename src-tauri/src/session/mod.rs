@@ -57,6 +57,8 @@ pub trait SessionSink: Send + Sync {
     fn usage_updated(&self) {}
     /// A session process ended (for follow-up work such as the opt-in AI memory summary).
     fn session_ended(&self, _rec: &SessionRecord) {}
+    /// The subagents running for a session changed (their types, e.g. "Explore").
+    fn subagents_changed(&self, _session_id: &str, _agents: &[String]) {}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +68,8 @@ pub enum NotificationKind {
     TurnFailed,
     SessionFinished,
     SessionFailed,
+    /// The conversation's context is nearly full (Claude Code status line, measured).
+    ContextHigh,
 }
 
 struct Running {
@@ -76,6 +80,10 @@ struct Running {
     /// A documented provider event has been received for this run.
     events_seen: AtomicBool,
     stop_requested: AtomicBool,
+    /// The context warning was given for this run (given again after the context went down).
+    ctx_warned: AtomicBool,
+    /// Subagents running for this session: id → type (documented Subagent hooks).
+    subagents: Mutex<HashMap<String, String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,6 +103,9 @@ pub struct CreateSessionRequest {
     /// Shell id for a terminal session (provider `shell`, see `providers::shell::available`).
     #[serde(default)]
     pub shell: Option<String>,
+    /// Claude Code options for this session (model, effort, permission mode, extra folders).
+    #[serde(default)]
+    pub launch: Option<providers::LaunchOptions>,
 }
 
 /// Produces a replacement backend after the detached host connection was lost.
@@ -243,6 +254,8 @@ impl SessionManager {
                     state: Mutex::new((state, measured)),
                     events_seen: AtomicBool::new(measured),
                     stop_requested: AtomicBool::new(false),
+                    ctx_warned: AtomicBool::new(false),
+                    subagents: Mutex::new(HashMap::new()),
                 }),
             );
             let _ = self.db.with(|c| {
@@ -319,6 +332,8 @@ impl SessionManager {
             },
             ..req
         };
+        let launch = req.launch.clone().unwrap_or_default().normalized();
+        launch.validate(provider).map_err(AppError::Validation)?;
         if req
             .initial_prompt
             .as_ref()
@@ -353,6 +368,9 @@ impl SessionManager {
                     worktree_path: req.worktree_path.as_deref(),
                 },
             )?;
+            if !launch.is_empty() {
+                repo::session_set_launch_options(c, &id, &launch)?;
+            }
             match &shell {
                 Some(sh) => repo::session_set_shell(c, &id, &sh.id),
                 None => repo::session_get(c, &id),
@@ -538,16 +556,22 @@ impl SessionManager {
             let sh = providers::shell::find(rec.shell.as_deref().unwrap_or_default())?;
             (PathBuf::from(sh.program), sh.args)
         } else {
+            // The session's own options come after the global ones (the last value wins).
+            let mut args = cfg.extra_args.clone();
+            if let Some(o) = &rec.launch_options {
+                o.validate(provider).map_err(AppError::Validation)?;
+                args.extend(o.args());
+            }
             // Checked again at launch: a value stored by an older version, an imported setting
             // or a direct database edit must not bypass the rule (B.7).
-            providers::check_launch_config(provider, cfg.custom_path.as_deref(), &cfg.extra_args)
+            providers::check_launch_config(provider, cfg.custom_path.as_deref(), &args)
                 .map_err(AppError::Validation)?;
             let (exe, _) = detect::resolve_executable(
                 adapter.info().executable_name,
                 cfg.custom_path.as_deref(),
             )
             .map_err(AppError::Provider)?;
-            (exe, cfg.extra_args.clone())
+            (exe, args)
         };
         let hook = self.hook.read().clone();
         let capture_usage = self
@@ -632,6 +656,8 @@ impl SessionManager {
             state: Mutex::new((SessionState::Starting, true)),
             events_seen: AtomicBool::new(false),
             stop_requested: AtomicBool::new(false),
+            ctx_warned: AtomicBool::new(false),
+            subagents: Mutex::new(HashMap::new()),
         });
         self.running.lock().insert(rec.id.clone(), running);
         let launch_kind = match &mode {
@@ -753,6 +779,18 @@ impl SessionManager {
                 SessionState::Ready | SessionState::Unknown | SessionState::Starting
             ) {
                 self.set_state(id, &run, SessionState::Working, false, None);
+            }
+        }
+        // Escape alone interrupts an agent's turn, and agents report no event for that (Claude's
+        // Stop hook does not run on a user interrupt): the session is shown Ready, *estimated*,
+        // so nothing is sent automatically until a documented event measures it again.
+        if data == b"\x1b" && run.provider != ProviderId::Shell {
+            let (state, _) = *run.state.lock();
+            if state == SessionState::Working {
+                let _ = self
+                    .db
+                    .with(|c| repo::event_insert(c, id, "interrupt_sent", None));
+                self.set_state(id, &run, SessionState::Ready, false, None);
             }
         }
         Ok(())
@@ -990,6 +1028,7 @@ impl SessionManager {
             return;
         }
         self.sink.usage_updated();
+        self.warn_context(id, run, sample.ctx_used_pct, notify);
         let Some(ceiling) = crate::usage::ceiling(&self.db) else {
             return;
         };
@@ -1012,6 +1051,35 @@ impl SessionManager {
                     );
                 }
             }
+        }
+    }
+
+    /// Once per run when the context reaches the configured share (default 80 %), measured from
+    /// the documented status line; armed again once it went 10 points below (after a compaction).
+    fn warn_context(&self, id: &str, run: &Running, used: Option<f64>, notify: bool) {
+        let (Some(pct), Some(limit)) = (used, crate::usage::context_warn_pct(&self.db)) else {
+            return;
+        };
+        if pct < limit - 10.0 {
+            run.ctx_warned.store(false, Ordering::Relaxed);
+            return;
+        }
+        if pct < limit || run.ctx_warned.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        let lang = crate::i18n::lang(&self.db);
+        let body = crate::i18n::context_high_body(lang, pct);
+        let _ = self
+            .db
+            .with(|c| repo::event_insert(c, id, "context_high", Some(&format!("{pct:.0} %"))));
+        if notify {
+            let display = providers::provider(run.provider).info().display_name;
+            self.sink.notify_session(
+                NotificationKind::ContextHigh,
+                id,
+                &format!("{display} · {}", run.name),
+                &body,
+            );
         }
     }
 
@@ -1055,17 +1123,66 @@ impl SessionManager {
         self.apply_signal(&msg.session, &run, sig, notify);
     }
 
-    fn apply_signal(&self, id: &str, run: &Arc<Running>, sig: AgentSignal, notify: bool) {
+    fn apply_signal(&self, id: &str, run: &Arc<Running>, mut sig: AgentSignal, notify: bool) {
         run.events_seen.store(true, Ordering::Relaxed);
+        if let Some(ask) = &sig.permission {
+            let lang = crate::i18n::lang(&self.db);
+            let cwd = run.cwd.to_string_lossy();
+            let detail = ask
+                .detail
+                .as_deref()
+                .map(|d| providers::relative_detail(d, &cwd));
+            sig.message = Some(crate::i18n::permission_requested(
+                lang,
+                &ask.tool,
+                detail.as_deref(),
+            ));
+        } else if sig.state == Some(SessionState::WaitingForInput)
+            && *run.state.lock() == (SessionState::WaitingForInput, true)
+        {
+            // A second event for the same wait (Claude sends PermissionRequest and a generic
+            // Notification): keep the precise message, do not notify twice.
+            sig.message = None;
+            sig.notify = None;
+        }
+        if let Some(change) = &sig.subagent {
+            let agents = {
+                let mut m = run.subagents.lock();
+                match change {
+                    providers::SubagentChange::Start(a, k) => {
+                        m.insert(a.clone(), k.clone());
+                    }
+                    providers::SubagentChange::Stop(a) => {
+                        m.remove(a);
+                    }
+                }
+                let mut v: Vec<String> = m.values().cloned().collect();
+                v.sort();
+                v
+            };
+            self.sink.subagents_changed(id, &agents);
+        }
         let _ = self.db.with(|c| {
             if let Some(psid) = &sig.provider_session_id {
                 repo::session_set_provider_id(c, id, psid)?;
             }
+            let tool = sig.tool.as_ref().map(|t| match &t.detail {
+                Some(d) => format!(
+                    "{} — {}",
+                    t.tool,
+                    providers::relative_detail(d, &run.cwd.to_string_lossy())
+                ),
+                None => t.tool.clone(),
+            });
             repo::event_insert(
                 c,
                 id,
                 &format!("agent:{}", sig.event_name),
-                sig.message.as_deref().or(sig.prompt.as_deref()),
+                sig.message
+                    .as_deref()
+                    .or(sig.prompt.as_deref())
+                    .or(tool.as_deref())
+                    .or(sig.note.as_deref()),
             )
         });
         if let Some(state) = sig.state {
@@ -1185,6 +1302,19 @@ impl SessionManager {
         if let Ok(rec) = self.db.with(|c| repo::session_get(c, id)) {
             self.sink.session_ended(&rec);
         }
+    }
+
+    /// Subagents running now, per live session (for a UI that was reloaded).
+    pub fn subagents(&self) -> HashMap<String, Vec<String>> {
+        self.running
+            .lock()
+            .iter()
+            .filter_map(|(id, r)| {
+                let mut v: Vec<String> = r.subagents.lock().values().cloned().collect();
+                v.sort();
+                (!v.is_empty()).then(|| (id.clone(), v))
+            })
+            .collect()
     }
 
     fn emit(&self, id: &str) {

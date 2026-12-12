@@ -3,13 +3,14 @@ import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT, dateLocale } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
-import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
+import type { LaunchOptions, MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
 import { secretsFor } from "../SecretsSettings";
 import { AGENTS, basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { modeOf } from "../../lib/mode";
 import { ProviderMark } from "../badges";
 import { Button, Dialog, Input, Label, Select, Textarea } from "../ui";
+import { ClaudeLaunchOptions, emptyLaunch, hasLaunchOptions } from "./ClaudeLaunchOptions";
 
 const NEW_WORKTREE = "__new_worktree__";
 
@@ -35,6 +36,7 @@ export function NewSessionDialog() {
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [launchOpts, setLaunchOpts] = useState<LaunchOptions>(emptyLaunch());
 
   useEffect(() => {
     if (!newSessionOpen) return;
@@ -46,6 +48,7 @@ export function NewSessionDialog() {
     setWorktree(d.worktreePath ?? "");
     setName(d.name ?? "");
     setPrompt(d.initialPrompt ?? "");
+    setLaunchOpts(emptyLaunch());
   }, [newSessionOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -101,6 +104,7 @@ export function NewSessionDialog() {
     }
     setName(tpl.sessionName ?? "");
     setPrompt(tpl.initialPrompt ?? "");
+    setLaunchOpts(tpl.launch ? { ...emptyLaunch(), ...tpl.launch } : emptyLaunch());
   };
 
   // Vault secrets this session will receive (names only).
@@ -168,6 +172,7 @@ export function NewSessionDialog() {
         initialPrompt: isShell ? undefined : prompt.trim() || undefined,
         includeMemory: provider !== "claude-code" ? false : memory ? includeMemory : undefined,
         shell: isShell ? shellId : undefined,
+        launch: provider === "claude-code" && hasLaunchOptions(launchOpts) ? launchOpts : undefined,
       });
       const groupId = templates.find((x) => x.id === templateId)?.groupId;
       upsertSession(groupId ? { ...(await api.sessionSetGroup(s.id, groupId).catch(() => s)), live: true } : s);
@@ -342,6 +347,7 @@ export function NewSessionDialog() {
             <Textarea rows={3} value={prompt} maxLength={20000} placeholder={t("sessions.new.promptPlaceholder")} onChange={(e) => setPrompt(e.target.value)} />
           </div>
         )}
+        {provider === "claude-code" && <ClaudeLaunchOptions key={templateId} value={launchOpts} onChange={setLaunchOpts} />}
         {memory && provider === "claude-code" && (
           <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
             <label className="flex items-center gap-2">

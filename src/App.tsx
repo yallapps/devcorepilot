@@ -7,6 +7,8 @@ import { CommandPalette } from "./components/CommandPalette";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
 import { BroadcastDialog } from "./components/sessions/OrganizeDialogs";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
+import { refreshContextUse } from "./lib/contextUse";
+import { watchSubagents } from "./lib/subagents";
 import { api, isTauri, onOpenSession, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
 import { MemoryPage } from "./pages/Memory";
@@ -205,7 +207,12 @@ export default function App() {
     // Quotas: pushed on every new sample, re-read every minute so expired windows disappear.
     const refreshQuota = () => void useApp.getState().refreshQuota();
     refreshQuota();
-    const un3 = onUsageUpdated(refreshQuota);
+    refreshContextUse(0);
+    const unSub = watchSubagents();
+    const un3 = onUsageUpdated(() => {
+      refreshQuota();
+      refreshContextUse();
+    });
     const un4 = onOpenSession((id) => {
       const st = useApp.getState();
       if (id && st.sessions[id]) st.openInWorkspace(id);
@@ -217,6 +224,7 @@ export default function App() {
       void un2.then((f) => f());
       void un3.then((f) => f());
       void un4.then((f) => f());
+      unSub();
       window.clearInterval(timer);
     };
   }, [boot, upsertSession]);

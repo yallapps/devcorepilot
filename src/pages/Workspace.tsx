@@ -1,4 +1,4 @@
-import { Columns2, FolderGit2, Grid2x2, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
+import { Columns2, FolderGit2, Grid2x2, Hand, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
 import { ProviderMark, StatusBadge, StatusDot } from "../components/badges";
@@ -10,6 +10,9 @@ import { TerminalView } from "../components/terminal/TerminalView";
 import { Button, ConfirmDialog, EmptyState, IconButton, Tooltip } from "../components/ui";
 import { tr, useT } from "../i18n";
 import { api } from "../lib/api";
+
+/** The Escape key, which interrupts an agent's turn (Claude Code, Codex, Gemini CLI, OpenCode). */
+const ESC = "\u001b";
 import type { Session } from "../lib/types";
 import { cn, samePath, sessionLifecycle } from "../lib/utils";
 import { selectSessionsSorted, useApp, type Layout } from "../stores/app";
@@ -175,6 +178,15 @@ function PaneView({ index }: { index: number }) {
               {session.provider !== "shell" && (
                 <IconButton label={queueOpen ? t("pages.workspace.hideQueue") : t("pages.workspace.showQueue")} onClick={() => setQueueOpen((v) => !v)} className={queueOpen ? "text-accent" : undefined}>
                   <ListOrdered />
+                </IconButton>
+              )}
+              {/* Interrupt the agent's turn: the Escape key it documents, sent only on this click. */}
+              {session.live && session.provider !== "shell" && session.status === "working" && (
+                <IconButton
+                  label={t("pages.workspace.interrupt")}
+                  onClick={() => void api.terminalWrite(session.id, ESC).catch(() => {})}
+                >
+                  <Hand />
                 </IconButton>
               )}
               {session.live && (

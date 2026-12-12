@@ -41,6 +41,7 @@ import type {
   QuotaView,
   UsageReport,
   UsageSummary,
+  Conversation,
   ClaudeConfig,
 } from "./types";
 
@@ -91,6 +92,10 @@ export const api = {
   sessionDelete: (id: string) => call<void>("session_delete", { id }),
   sessionEvents: (id?: string, limit?: number) => call<SessionEvent[]>("session_events", { id, limit }),
   projectClaudeConfig: (id: string) => call<ClaudeConfig>("project_claude_config", { id }),
+  sessionsSubagents: () => call<Record<string, string[]>>("sessions_subagents"),
+  sessionConversation: (id: string, full = false) => call<Conversation>("session_conversation", { id, full }),
+  externalConversation: (provider: ProviderId, providerSessionId: string) =>
+    call<Conversation>("external_conversation", { provider, providerSessionId }),
   sessionSubmitPrompt: (id: string, text: string) => call<void>("session_submit_prompt", { id, text }),
 
   // terminal

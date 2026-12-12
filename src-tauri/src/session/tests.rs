@@ -63,6 +63,7 @@ fn req(dir: &Path) -> CreateSessionRequest {
         rows: Some(30),
         include_memory: None,
         shell: None,
+        launch: None,
     }
 }
 
@@ -646,4 +647,221 @@ fn shell_sessions_run_the_chosen_shell_without_agent_features() {
     bad.provider = "shell".into();
     bad.shell = Some("not-a-shell".into());
     assert!(mgr.create(bad).is_err());
+}
+
+#[test]
+fn permission_request_says_what_is_asked_once() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.db
+        .with(|c| repo::session_set_provider_id(c, &rec.id, "thread-7"))
+        .unwrap();
+    mgr.handle_hook(HookMessage {
+        token: String::new(),
+        session: rec.id.clone(),
+        provider: "codex".into(),
+        want_reply: false,
+        payload: serde_json::json!({"hook_event_name":"PermissionRequest","session_id":"thread-7",
+            "tool_name":"Bash","tool_input":{"command":"cargo test"}}),
+    });
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(r.status, "waiting_for_input");
+    assert_eq!(
+        r.last_message.as_deref(),
+        Some("Permission requested: Bash — cargo test")
+    );
+    // A generic event for the same wait keeps the precise message and does not notify again.
+    let run = mgr.get(&rec.id).unwrap();
+    mgr.apply_signal(
+        &rec.id,
+        &run,
+        AgentSignal {
+            event_name: "Notification".into(),
+            state: Some(SessionState::WaitingForInput),
+            message: Some("Codex needs your permission".into()),
+            notify: Some(NotifyKind::NeedsInput),
+            ..Default::default()
+        },
+        true,
+    );
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        r.last_message.as_deref(),
+        Some("Permission requested: Bash — cargo test")
+    );
+    let asks = sink
+        .notes
+        .lock()
+        .iter()
+        .filter(|(k, _)| *k == NotificationKind::NeedsInput)
+        .count();
+    assert_eq!(asks, 1);
+    mgr.stop_all();
+}
+
+#[test]
+fn launch_options_are_stored_and_refused_for_other_agents() {
+    let (mgr, _sink, dir) = setup("exit 0");
+    let mut r = req(dir.path());
+    r.launch = Some(providers::LaunchOptions {
+        model: Some("opus".into()),
+        ..Default::default()
+    });
+    // The test agent is Codex: options are for Claude Code only, nothing is started.
+    assert!(mgr.create(r).is_err());
+    let r = req(dir.path());
+    let rec = mgr.create(r).unwrap();
+    assert_eq!(rec.launch_options, None);
+    let o = providers::LaunchOptions {
+        model: Some("opus".into()),
+        permission_mode: Some("plan".into()),
+        ..Default::default()
+    };
+    let saved = mgr
+        .db
+        .with(|c| repo::session_set_launch_options(c, &rec.id, &o))
+        .unwrap();
+    assert_eq!(saved.launch_options, Some(o));
+    mgr.stop_all();
+}
+
+#[test]
+fn context_warning_is_given_once_until_the_context_goes_down() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let status = |pct: f64, cost: f64| HookMessage {
+        token: String::new(),
+        session: rec.id.clone(),
+        provider: "codex".into(),
+        want_reply: false,
+        payload: serde_json::json!({
+            "devcorepilot": crate::hooks::STATUSLINE_KIND,
+            "data": {"cost": {"total_cost_usd": cost}, "context_window": {"used_percentage": pct, "context_window_size": 200000}}
+        }),
+    };
+    let warnings = || {
+        sink.notes
+            .lock()
+            .iter()
+            .filter(|(k, _)| *k == NotificationKind::ContextHigh)
+            .count()
+    };
+    mgr.handle_hook(status(50.0, 0.1));
+    assert_eq!(warnings(), 0);
+    mgr.handle_hook(status(85.0, 0.2));
+    mgr.handle_hook(status(92.0, 0.3));
+    assert_eq!(warnings(), 1, "once per crossing");
+    // After a compaction the context goes down: the warning is armed again.
+    mgr.handle_hook(status(30.0, 0.4));
+    mgr.handle_hook(status(81.0, 0.5));
+    assert_eq!(warnings(), 2);
+    let events = mgr
+        .db
+        .with(|c| repo::event_list(c, Some(&rec.id), 50))
+        .unwrap();
+    assert_eq!(
+        events.iter().filter(|e| e.kind == "context_high").count(),
+        2
+    );
+    // Off when the setting is 0.
+    mgr.db
+        .with(|c| repo::setting_set(c, "usage.contextWarnPercent", &serde_json::json!(0)))
+        .unwrap();
+    mgr.handle_hook(status(20.0, 0.6));
+    mgr.handle_hook(status(95.0, 0.7));
+    assert_eq!(warnings(), 2);
+    mgr.stop_all();
+}
+
+#[test]
+fn subagents_are_counted_without_changing_the_state() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let run = mgr.get(&rec.id).unwrap();
+    let change = |c: providers::SubagentChange| AgentSignal {
+        event_name: "Subagent".into(),
+        subagent: Some(c),
+        ..Default::default()
+    };
+    let before = *run.state.lock();
+    mgr.apply_signal(
+        &rec.id,
+        &run,
+        change(providers::SubagentChange::Start(
+            "a1".into(),
+            "Explore".into(),
+        )),
+        true,
+    );
+    mgr.apply_signal(
+        &rec.id,
+        &run,
+        change(providers::SubagentChange::Start("a2".into(), "Plan".into())),
+        true,
+    );
+    assert_eq!(
+        mgr.subagents().get(&rec.id),
+        Some(&vec!["Explore".to_string(), "Plan".to_string()])
+    );
+    mgr.apply_signal(
+        &rec.id,
+        &run,
+        change(providers::SubagentChange::Stop("a1".into())),
+        true,
+    );
+    assert_eq!(
+        mgr.subagents().get(&rec.id),
+        Some(&vec!["Plan".to_string()])
+    );
+    mgr.apply_signal(
+        &rec.id,
+        &run,
+        change(providers::SubagentChange::Stop("a2".into())),
+        true,
+    );
+    assert!(mgr.subagents().is_empty());
+    assert_eq!(*run.state.lock(), before);
+    mgr.stop_all();
+}
+
+#[test]
+fn escape_while_working_shows_ready_estimated_and_sends_nothing() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let run = mgr.get(&rec.id).unwrap();
+    mgr.set_state(&rec.id, &run, SessionState::Working, true, None);
+    mgr.write(&rec.id, b"\x1b").unwrap();
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.status_confidence.as_str()),
+        ("ready", "estimated")
+    );
+    // An estimated Ready never lets a prompt be sent.
+    assert!(mgr.submit_prompt(&rec.id, "next").is_err());
+    // Escape when not working changes nothing.
+    mgr.set_state(&rec.id, &run, SessionState::WaitingForInput, true, None);
+    mgr.write(&rec.id, b"\x1b").unwrap();
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(r.status, "waiting_for_input");
+    mgr.stop_all();
 }

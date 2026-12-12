@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **What Claude asks permission for, without opening the terminal.** A session waiting for an approval shows the tool
+  and what it acts on ("Permission requested: Bash — npm test", a file path relative to the session folder) in the
+  sidebar, the details and the notification, from the documented `PermissionRequest` fields. Nothing is ever approved.
+- **Claude options per session.** New session › Claude options: model (`--model`), effort (`--effort`), permission mode
+  (Ask, Accept edits, Plan — modes where Claude acts without asking are not offered) and extra folders (`--add-dir`).
+  Kept with the session (a resume starts it the same way) and with templates.
+- **Conversation view.** Session menu › Conversation: prompts, tools used and answers, latest turn first in view, with a
+  search. *Measured* from the documented events DevCorePilot saw, or the *whole* conversation read from Claude Code's
+  file (*estimated*: its format is not documented). A copy of an outside conversation opens on its whole history; the
+  card of a session running elsewhere has it too.
+- **Drop files on a terminal** to insert their paths at the prompt (quoted when needed, never followed by Enter);
+  Claude Code reads an image from its path. Ctrl+V with no text says how to paste an image (Alt+V).
+- **Context nearly full.** Measured from Claude's status line: the session is marked in the list (`ctx 85%`) and a
+  notification says so once (Settings › Usage, default 80 %, can be off), again only after the context went down.
+- **Subagents** running for a session (documented `SubagentStart` / `SubagentStop`) are counted in the list and named
+  in the details, also while they run in the background after the turn ended.
+- **Project › Claude**: the project's `CLAUDE.md`, commands, skills, subagents, MCP servers of `.mcp.json` (names and
+  transport only, never their keys) and settings files, each one click from the editor.
+- **Interrupt** button on a working agent (sends Escape, the agents' documented interrupt key, only on that click).
+
+### Fixed
+- After a compaction Claude reports `SessionStart` with `source: "compact"`, possibly in the middle of a turn: it no
+  longer counts as a measured *Ready* (which could let a queued prompt be sent while Claude was still working).
+- After an interrupt (Escape) a session no longer stays *Working* forever: it is shown *Ready, estimated* (Claude reports
+  no event for an interrupt), so nothing is sent automatically until a documented event measures it again.
+- Hook payloads are trimmed by the relay to the fields DevCorePilot uses: writing a large file no longer loses its
+  event, and file contents no longer travel to the manager.
+
 ## 0.5.0 — 2026-12-12 (preview, Windows and Linux)
 
 ### Added

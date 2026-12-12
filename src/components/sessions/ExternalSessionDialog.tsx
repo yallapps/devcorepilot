@@ -1,5 +1,5 @@
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { Copy, FolderOpen, Play, Plus, Swords } from "lucide-react";
+import { Copy, FolderOpen, MessageSquareText, Play, Plus, Swords } from "lucide-react";
 import { useState } from "react";
 import { useT } from "../../i18n";
 import { externalLabel } from "../../lib/external";
@@ -10,6 +10,7 @@ import { providerMeta, relativeTime } from "../../lib/utils";
 import { useApp } from "../../stores/app";
 import { ProviderMark } from "../badges";
 import { Button, ConfirmDialog, Dialog } from "../ui";
+import { ConversationDialog } from "./ConversationDialog";
 import { useExternalOpen } from "./useExternalOpen";
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -46,6 +47,7 @@ export function ExternalSessionDialog({ session: s, onClose }: { session: Extern
   };
   const { open, busy } = useExternalOpen(() => onClose());
   const [confirmTakeOver, setConfirmTakeOver] = useState(false);
+  const [conversation, setConversation] = useState(false);
   const running = s.active;
   const claudeRunning = running && s.provider === "claude-code";
   const status = s.status === "busy" ? t("sessions.ext.busy") : s.status === "idle" ? t("sessions.ext.idle") : t("sessions.ext.statusUnknown");
@@ -86,6 +88,11 @@ export function ExternalSessionDialog({ session: s, onClose }: { session: Extern
               )}
             </>
           )}
+          {s.provider === "claude-code" && s.providerSessionId && (
+            <Button variant="ghost" onClick={() => setConversation(true)}>
+              <MessageSquareText /> {t("sessions.conv.open")}
+            </Button>
+          )}
           {s.cwd && (
             <Button
               variant="ghost"
@@ -102,6 +109,9 @@ export function ExternalSessionDialog({ session: s, onClose }: { session: Extern
         </div>
         {!s.providerSessionId && <p className="text-[11px] text-fg-subtle">{t("sessions.ext.noIdTip")}</p>}
       </div>
+      {conversation && (
+        <ConversationDialog target={{ provider: s.provider, providerSessionId: s.providerSessionId }} title={externalLabel(s)} onClose={() => setConversation(false)} />
+      )}
       <ConfirmDialog
         open={confirmTakeOver}
         onOpenChange={setConfirmTakeOver}

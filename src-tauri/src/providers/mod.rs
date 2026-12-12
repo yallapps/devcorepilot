@@ -211,6 +211,112 @@ pub fn check_launch_config(
     Ok(())
 }
 
+/// Claude Code options chosen for one session (documented `claude --help` options), kept with the
+/// session so a resume starts it the same way. Never a mode that approves actions by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LaunchOptions {
+    /// `--model`: an alias (`opus`, `sonnet`…) or a full model name.
+    #[serde(default)]
+    pub model: Option<String>,
+    /// `--effort`: low, medium, high, xhigh, max.
+    #[serde(default)]
+    pub effort: Option<String>,
+    /// `--permission-mode`: only modes where Claude still asks or only plans.
+    #[serde(default)]
+    pub permission_mode: Option<String>,
+    /// `--add-dir`: more folders Claude can access.
+    #[serde(default)]
+    pub add_dirs: Vec<String>,
+}
+
+pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+/// `auto`, `dontAsk` and `bypassPermissions` are left out: in them Claude does not ask the user.
+pub const PERMISSION_MODES: &[&str] = &["manual", "acceptEdits", "plan"];
+const MAX_ADD_DIRS: usize = 8;
+
+impl LaunchOptions {
+    pub fn is_empty(&self) -> bool {
+        self.model.is_none()
+            && self.effort.is_none()
+            && self.permission_mode.is_none()
+            && self.add_dirs.is_empty()
+    }
+
+    /// Blank values removed, so an empty form stores nothing.
+    pub fn normalized(self) -> Self {
+        let clean = |v: Option<String>| v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        Self {
+            model: clean(self.model),
+            effort: clean(self.effort),
+            permission_mode: clean(self.permission_mode),
+            add_dirs: self
+                .add_dirs
+                .into_iter()
+                .map(|d| d.trim().to_string())
+                .filter(|d| !d.is_empty())
+                .collect(),
+        }
+    }
+
+    pub fn validate(&self, id: ProviderId) -> Result<(), String> {
+        if self.is_empty() {
+            return Ok(());
+        }
+        if id != ProviderId::ClaudeCode {
+            return Err("launch options are only available for Claude Code".into());
+        }
+        if let Some(m) = &self.model {
+            let ok = m.len() <= 80
+                && !m.starts_with('-')
+                && m.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || "._-:[]/@".contains(c));
+            if !ok {
+                return Err(format!("'{m}' is not a model name"));
+            }
+        }
+        if let Some(e) = &self.effort
+            && !EFFORTS.contains(&e.as_str())
+        {
+            return Err(format!("unknown effort level '{e}'"));
+        }
+        if let Some(p) = &self.permission_mode
+            && !PERMISSION_MODES.contains(&p.as_str())
+        {
+            return Err(format!(
+                "permission mode '{p}' is not offered: DevCorePilot only starts Claude in a mode where it asks you"
+            ));
+        }
+        if self.add_dirs.len() > MAX_ADD_DIRS {
+            return Err(format!("at most {MAX_ADD_DIRS} extra folders"));
+        }
+        for d in &self.add_dirs {
+            if d.len() > 1024 || !std::path::Path::new(d).is_dir() {
+                return Err(format!("'{d}' is not a folder"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Command-line arguments, `=` forms so a variadic option never swallows the next argument.
+    pub fn args(&self) -> Vec<String> {
+        let mut v = Vec::new();
+        if let Some(m) = &self.model {
+            v.push(format!("--model={m}"));
+        }
+        if let Some(e) = &self.effort {
+            v.push(format!("--effort={e}"));
+        }
+        if let Some(p) = &self.permission_mode {
+            v.push(format!("--permission-mode={p}"));
+        }
+        for d in &self.add_dirs {
+            v.push(format!("--add-dir={d}"));
+        }
+        v
+    }
+}
+
 /// Positional prompt argument. A leading '-' would be parsed as an option, so it is guarded.
 pub fn prompt_arg(p: &str) -> String {
     if p.starts_with('-') {
@@ -288,6 +394,86 @@ pub struct AgentSignal {
     /// the full-text index, never shown as the agent's message.
     pub prompt: Option<String>,
     pub notify: Option<NotifyKind>,
+    /// What the agent asks permission for (documented `tool_name` / `tool_input` hook fields),
+    /// shown so the user knows what is waiting; never answered by DevCorePilot.
+    pub permission: Option<PermissionAsk>,
+    /// Tool the agent just used (documented `PostToolUse` fields), kept in the activity log.
+    pub tool: Option<PermissionAsk>,
+    /// Activity log detail only (e.g. what started a compaction), never shown as a message.
+    pub note: Option<String>,
+    /// A subagent started or stopped (documented `SubagentStart` / `SubagentStop`).
+    pub subagent: Option<SubagentChange>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SubagentChange {
+    /// id, type (e.g. "Explore").
+    Start(String, String),
+    Stop(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct PermissionAsk {
+    pub tool: String,
+    /// The command, file, address or query the tool would act on, on one line, shortened.
+    pub detail: Option<String>,
+}
+
+/// Longest permission detail kept (characters).
+pub const PERMISSION_DETAIL_MAX: usize = 200;
+
+/// Reads a permission request from the documented `tool_name` and `tool_input` fields.
+pub fn permission_ask(p: &serde_json::Value) -> Option<PermissionAsk> {
+    let tool = str_field(p, "tool_name")?.to_string();
+    let input = p.get("tool_input");
+    let detail = input.and_then(|i| {
+        [
+            "command",
+            "file_path",
+            "notebook_path",
+            "path",
+            "url",
+            "query",
+            "pattern",
+            "description",
+        ]
+        .iter()
+        .find_map(|k| str_field(i, k))
+    });
+    let detail = detail.map(|d| {
+        let one_line = d.split_whitespace().collect::<Vec<_>>().join(" ");
+        if one_line.chars().count() > PERMISSION_DETAIL_MAX {
+            let cut: String = one_line.chars().take(PERMISSION_DETAIL_MAX - 1).collect();
+            format!("{cut}…")
+        } else {
+            one_line
+        }
+    });
+    Some(PermissionAsk {
+        tool,
+        detail: detail.filter(|d| !d.is_empty()),
+    })
+}
+
+/// A path inside the session folder is shown relative to it (`src/main.rs`); anything else as is.
+pub fn relative_detail(detail: &str, cwd: &str) -> String {
+    let norm = |p: &str| {
+        let s = p.replace('\\', "/");
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    let base = norm(cwd).trim_end_matches('/').to_string();
+    let d = norm(detail);
+    if !base.is_empty()
+        && d.len() > base.len() + 1
+        && d.starts_with(&base)
+        && d.as_bytes()[base.len()] == b'/'
+    {
+        // Same byte length after normalization (ASCII-only changes), so the original can be cut.
+        if let Some(rest) = detail.get(base.len() + 1..) {
+            return rest.to_string();
+        }
+    }
+    detail.to_string()
 }
 
 pub trait AgentProvider: Send + Sync {
@@ -408,6 +594,58 @@ pub fn test_agent(exe: &str, args: &[String]) -> (String, Vec<String>) {
 
 #[cfg(test)]
 mod launch_config_tests {
+    #[test]
+    fn launch_options_are_checked_and_become_documented_arguments() {
+        use super::{LaunchOptions, ProviderId};
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path().to_string_lossy().into_owned();
+        let o = LaunchOptions {
+            model: Some("claude-opus-5-5[1m]".into()),
+            effort: Some("xhigh".into()),
+            permission_mode: Some("acceptEdits".into()),
+            add_dirs: vec![d.clone()],
+        };
+        assert!(o.validate(ProviderId::ClaudeCode).is_ok());
+        assert_eq!(
+            o.args(),
+            vec![
+                "--model=claude-opus-5-5[1m]".to_string(),
+                "--effort=xhigh".into(),
+                "--permission-mode=acceptEdits".into(),
+                format!("--add-dir={d}"),
+            ]
+        );
+        // Only Claude Code takes them; an empty set is fine for any agent.
+        assert!(o.validate(ProviderId::Codex).is_err());
+        assert!(LaunchOptions::default().validate(ProviderId::Codex).is_ok());
+        let bad = |f: fn(&mut LaunchOptions)| {
+            let mut x = LaunchOptions::default();
+            f(&mut x);
+            x.validate(ProviderId::ClaudeCode).is_err()
+        };
+        for mode in ["auto", "dontAsk", "bypassPermissions", "default"] {
+            let x = LaunchOptions {
+                permission_mode: Some(mode.into()),
+                ..Default::default()
+            };
+            assert!(x.validate(ProviderId::ClaudeCode).is_err(), "{mode}");
+        }
+        assert!(bad(
+            |x| x.model = Some("--dangerously-skip-permissions".into())
+        ));
+        assert!(bad(|x| x.model = Some("opus --x".into())));
+        assert!(bad(|x| x.effort = Some("huge".into())));
+        assert!(bad(|x| x.add_dirs = vec!["Z:/no/such/folder/dcp".into()]));
+        // Blank fields are dropped.
+        let n = LaunchOptions {
+            model: Some("  ".into()),
+            add_dirs: vec![" ".into()],
+            ..Default::default()
+        }
+        .normalized();
+        assert!(n.is_empty());
+    }
+
     use super::*;
 
     fn check(id: ProviderId, args: &[&str]) -> Result<(), String> {

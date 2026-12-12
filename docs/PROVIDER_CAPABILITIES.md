@@ -35,11 +35,16 @@ depends on a provider must be traceable to a row in this document.
 | Status: idle waiting for input | `Notification` with `notification_type=idle_prompt`; `Stop` (turn finished) | Documented |
 | Status: ended | `SessionEnd` (reason) + process exit | Documented |
 | Hook payload | stdin JSON: `session_id`, `transcript_path`, `cwd`, `hook_event_name`, event fields (`message`, `notification_type`, `last_assistant_message`…) | Documented |
-| Transcript location | `~/.claude/projects/<cwd-encoded>/<session-id>.jsonl` (overridable by `CLAUDE_CONFIG_DIR`) | Documented — **line format declared internal/unstable: never parsed as a contract** |
+| Transcript location | `~/.claude/projects/<cwd-encoded>/<session-id>.jsonl` (overridable by `CLAUDE_CONFIG_DIR`) | Documented — **line format declared internal/unstable: never parsed as a contract**; read best effort only for the *estimated* conversation view and outside-session titles (TD-019, TD-035) |
 | Usage, context, quotas | Status line command (`statusLine` in `--settings`) receives JSON: `model.{id,display_name}`, `cost.total_cost_usd` (documented as estimated client-side at list price; resets on `/clear`), `cost.total_duration_ms`, `context_window.{total_input_tokens,total_output_tokens,context_window_size,used_percentage}` (current context, not cumulative), `rate_limits.five_hour/seven_day.{used_percentage,resets_at}` (subscription accounts only, after the first API response) | Documented — **used** (Lot A.3) via `devcorepilot status-relay`, which chains the user’s own status line |
 | Background sessions | `--bg` (with `--resume <id>` continues that session in the background), `claude attach <id|name>`, `logs`, `stop`, `respawn`, `rm` | Documented (CLI help, 2.1.332) — evaluated for TD-007, **not used** for persistence (Claude-only; see below) |
 | List active sessions | `claude agents --json` → `[{pid, cwd, kind: interactive|background, startedAt, sessionId, name, status: idle|busy}]`, `--all` adds completed background sessions, `--cwd` filters | Documented (CLI help) — planned source for discovering sessions started outside DevCorePilot (Lot A.5) |
 | Worktree per session | `-w, --worktree [name]` | Documented (CLI help) |
+| Per-session options | `--model <alias|name>`, `--effort low|medium|high|xhigh|max`, `--permission-mode manual|acceptEdits|plan|auto|dontAsk|bypassPermissions`, `--add-dir <dirs...>` | Documented (CLI help, 2.1.346) — **used** (TD-034) with `manual`, `acceptEdits`, `plan` only |
+| Permission target | `PermissionRequest` / `PostToolUse` fields `tool_name`, `tool_input` | Documented — **used** (TD-036): one target field shown, relay forwards only those fields |
+| Compaction | `PreCompact` (`trigger`: manual/auto); afterwards `SessionStart` with `source: "compact"` | Documented — logged; a compact start is **not** a Ready state (TD-036) |
+| Subagents | `SubagentStart` / `SubagentStop` (`agent_id`, `agent_type`) | Documented — **used**: counted per session; never change the session state |
+| Interrupt | Escape key; the `Stop` hook does not run on a user interrupt | Documented — after Escape the state is *Ready, estimated* (TD-036) |
 
 **Caveats**
 - In interactive mode, hooks are held until the **workspace trust dialog** is accepted for the folder. Until then DevCorePilot receives no hook event and displays the status as *estimated*.

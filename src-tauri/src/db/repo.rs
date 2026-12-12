@@ -136,6 +136,8 @@ pub struct SessionRecord {
     pub color: Option<String>,
     /// Shell id of a terminal session (provider `shell`).
     pub shell: Option<String>,
+    /// Claude Code options chosen for this session, reused on resume.
+    pub launch_options: Option<crate::providers::LaunchOptions>,
 }
 
 fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
@@ -161,6 +163,9 @@ fn session_from_row(r: &Row) -> rusqlite::Result<SessionRecord> {
         pinned: r.get::<_, i64>("pinned")? != 0,
         color: r.get("color")?,
         shell: r.get("shell")?,
+        launch_options: r
+            .get::<_, Option<String>>("launch_options")?
+            .and_then(|j| serde_json::from_str(&j).ok()),
     })
 }
 
@@ -188,6 +193,22 @@ pub fn session_set_shell(c: &Connection, id: &str, shell: &str) -> AppResult<Ses
     c.execute(
         "UPDATE sessions SET shell = ?2 WHERE id = ?1",
         params![id, shell],
+    )?;
+    session_get(c, id)
+}
+
+pub fn session_set_launch_options(
+    c: &Connection,
+    id: &str,
+    o: &crate::providers::LaunchOptions,
+) -> AppResult<SessionRecord> {
+    let json = (!o.is_empty())
+        .then(|| serde_json::to_string(o))
+        .transpose()
+        .map_err(|e| crate::error::AppError::Validation(e.to_string()))?;
+    c.execute(
+        "UPDATE sessions SET launch_options = ?2 WHERE id = ?1",
+        params![id, json],
     )?;
     session_get(c, id)
 }

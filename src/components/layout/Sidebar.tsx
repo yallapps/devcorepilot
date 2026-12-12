@@ -9,6 +9,8 @@ import { useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
 import { ExternalSessionDialog } from "../sessions/ExternalSessionDialog";
+import { contextLimit, useContextUse } from "../../lib/contextUse";
+import { subagentSummary, useSubagents } from "../../lib/subagents";
 import type { ExternalSession } from "../../lib/types";
 import { Tooltip } from "../ui";
 
@@ -45,6 +47,10 @@ function FooterButton({ icon, label, active, onClick }: { icon: ReactNode; label
 /** One running session: status, name, agent, what it is doing and where; Alt+number opens it. */
 function SessionItem({ session: s, index, active }: { session: Session; index: number; active: boolean }) {
   const t = useT();
+  const ctx = useContextUse((st) => st.pct[s.id]);
+  const ctxLimit = useApp((st) => contextLimit(st.settings));
+  const ctxHigh = s.live && ctx != null && ctxLimit != null && ctx >= ctxLimit;
+  const agents = useSubagents((st) => st.agents[s.id]);
   const age = useShortAge();
   const openInWorkspace = useApp((st) => st.openInWorkspace);
   const m = statusMeta[s.status];
@@ -76,7 +82,23 @@ function SessionItem({ session: s, index, active }: { session: Session; index: n
           <ProviderMark provider={s.provider} size={14} />
           <span className="shrink-0" style={{ color: m.color }}>{m.label}</span>
           {where && <span className="truncate">· {where}</span>}
+          {s.live && agents && agents.length > 0 && (
+            <span className="shrink-0 rounded bg-accent-soft px-1 text-accent" title={t("layout.subagentsTip", { list: subagentSummary(agents) })}>
+              ⑂ {agents.length}
+            </span>
+          )}
+          {ctxHigh && (
+            <span className="shrink-0 rounded bg-warning/15 px-1 text-warning" title={t("layout.ctxHighTip", { pct: Math.round(ctx) })}>
+              ctx {Math.round(ctx)}%
+            </span>
+          )}
         </span>
+        {/* What the agent waits for (e.g. the command it asks to run), from its documented event. */}
+        {waiting && s.lastMessage && (
+          <span title={s.lastMessage} className="mt-1 line-clamp-2 break-all font-mono text-[11px] leading-4 text-warning">
+            {s.lastMessage}
+          </span>
+        )}
       </span>
       <span className="flex shrink-0 flex-col items-end gap-0.5 text-[11px] tabular-nums leading-4 text-fg-subtle">
         {index < 9 ? (

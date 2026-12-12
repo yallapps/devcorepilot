@@ -101,3 +101,55 @@ describe("NewSessionDialog — folder", () => {
     expect((screen.getAllByRole("combobox")[0] as HTMLSelectElement).value).toBe("p2");
   });
 });
+
+describe("NewSessionDialog — Claude options", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useApp.setState({
+      newSessionOpen: true,
+      newSessionDefaults: { provider: "claude-code" },
+      projects: [{ id: "p1", name: "Demo", path: "C:/demo" } as never],
+      detections: {},
+      sessions: {},
+      upsertSession: vi.fn(),
+      openInWorkspace: vi.fn(),
+      closeNewSession: vi.fn(),
+    });
+  });
+
+  it("starts Claude with the chosen model, effort, permission mode and extra folder", async () => {
+    dialog.open.mockResolvedValueOnce("C:/shared/lib");
+    render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /Claude options/ }));
+    fireEvent.change(screen.getByLabelText("Model"), { target: { value: "opus" } });
+    fireEvent.change(screen.getByLabelText("Effort"), { target: { value: "high" } });
+    const perms = screen.getByLabelText("Permissions") as HTMLSelectElement;
+    // Only modes where Claude still asks (or only plans) are offered.
+    expect([...perms.options].map((o) => o.value)).toEqual(["", "manual", "acceptEdits", "plan"]);
+    fireEvent.change(perms, { target: { value: "plan" } });
+    // Inside a <label> (hint), the button takes the label's name: found by its text.
+    fireEvent.click(screen.getByText("Add a folder").closest("button")!);
+    expect(await screen.findByText("C:/shared/lib")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Launch Claude/ }));
+    await waitFor(() =>
+      expect(api.sessionCreate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "claude-code",
+          launch: { model: "opus", effort: "high", permissionMode: "plan", addDirs: ["C:/shared/lib"] },
+        }),
+      ),
+    );
+  });
+
+  it("sends no options when none are chosen, and takes them from a template", async () => {
+    api.templatesList.mockResolvedValueOnce([
+      { id: "t1", name: "Review", provider: "claude-code", projectId: "p1", sessionName: "Review", initialPrompt: null, groupId: null,
+        launch: { model: "sonnet", effort: null, permissionMode: "plan", addDirs: [] } },
+    ] as never);
+    render(<TooltipProvider><NewSessionDialog /></TooltipProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: /Launch Claude/ }));
+    await waitFor(() => expect(api.sessionCreate).toHaveBeenCalledWith(expect.objectContaining({ launch: undefined })));
+    fireEvent.change(await screen.findByLabelText("Template"), { target: { value: "t1" } });
+    expect(await screen.findByText(/sonnet · Plan/)).toBeTruthy();
+  });
+});

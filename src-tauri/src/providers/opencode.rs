@@ -214,9 +214,10 @@ impl AgentProvider for OpenCodeAdapter {
             }
             "permission.updated" => {
                 sig.state = Some(SessionState::WaitingForInput);
-                sig.message = Some(match str_field(p, "title") {
-                    Some(t) => format!("Approval requested: {t}"),
-                    None => "Approval requested".into(),
+                // The title already says what is asked (e.g. "bash: rm").
+                sig.permission = Some(super::PermissionAsk {
+                    tool: str_field(p, "title").unwrap_or_default().to_string(),
+                    detail: None,
                 });
                 sig.notify = Some(NotifyKind::NeedsInput);
             }
@@ -401,7 +402,10 @@ await h.event({{ event: {{ type: "session.idle", properties: {{ sessionID: "ses_
             json!({"opencode_event":"permission.updated","session_id":"ses_a","title":"bash: rm"}),
         );
         assert_eq!(s.state, Some(SessionState::WaitingForInput));
-        assert_eq!(s.message.as_deref(), Some("Approval requested: bash: rm"));
+        assert_eq!(
+            s.permission.as_ref().map(|a| a.tool.as_str()),
+            Some("bash: rm")
+        );
         assert_eq!(s.notify, Some(NotifyKind::NeedsInput));
         let s =
             ev(json!({"opencode_event":"session.error","session_id":"ses_a","error":"ApiError"}));

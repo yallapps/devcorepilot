@@ -483,6 +483,87 @@ pub async fn session_delete(state: State<'_, Arc<AppState>>, id: String) -> AppR
     Ok(())
 }
 
+/// A session's turns: measured from the documented events DevCorePilot saw, or, with `full`,
+/// the whole Claude Code conversation from its transcript (estimated, undocumented format).
+#[tauri::command]
+pub async fn session_conversation(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+    full: Option<bool>,
+) -> AppResult<crate::conversation::Conversation> {
+    use crate::conversation::{self as conv, Conversation};
+    check_id(&id)?;
+    let st = state.inner().clone();
+    blocking(move || {
+        let rec = st.db.with(|c| repo::session_get(c, &id))?;
+        let path = if rec.provider == ProviderId::ClaudeCode.as_str() {
+            rec.provider_session_id
+                .as_deref()
+                .and_then(conv::claude_transcript_path)
+        } else {
+            None
+        };
+        if full.unwrap_or(false)
+            && let Some((turns, truncated)) = path.as_deref().and_then(conv::from_claude_transcript)
+        {
+            return Ok(Conversation {
+                turns,
+                source: "transcript",
+                measured: false,
+                transcript_available: true,
+                truncated,
+            });
+        }
+        let events = st.db.with(|c| repo::event_list(c, Some(&id), 2000))?;
+        let (turns, truncated) = conv::from_events(&events);
+        Ok(Conversation {
+            turns,
+            source: "events",
+            measured: true,
+            transcript_available: path.is_some(),
+            truncated,
+        })
+    })
+    .await
+}
+
+/// The conversation of a Claude Code session started outside DevCorePilot, from its transcript
+/// (estimated, undocumented format). Read only.
+#[tauri::command]
+pub async fn external_conversation(
+    provider: String,
+    provider_session_id: String,
+) -> AppResult<crate::conversation::Conversation> {
+    use crate::conversation::{self as conv, Conversation};
+    if provider != ProviderId::ClaudeCode.as_str() {
+        return Err(AppError::Validation(
+            "only Claude Code conversations can be read".into(),
+        ));
+    }
+    blocking(move || {
+        let path = conv::claude_transcript_path(&provider_session_id)
+            .ok_or_else(|| AppError::NotFound("conversation file".into()))?;
+        let (turns, truncated) = conv::from_claude_transcript(&path)
+            .ok_or_else(|| AppError::NotFound("conversation file".into()))?;
+        Ok(Conversation {
+            turns,
+            source: "transcript",
+            measured: false,
+            transcript_available: true,
+            truncated,
+        })
+    })
+    .await
+}
+
+/// Subagents running now, per live session (documented Claude Code Subagent hooks).
+#[tauri::command]
+pub async fn sessions_subagents(
+    state: State<'_, Arc<AppState>>,
+) -> AppResult<std::collections::HashMap<String, Vec<String>>> {
+    Ok(state.sessions.subagents())
+}
+
 /// Claude Code configuration of a project (documented locations, read only, no secret values).
 #[tauri::command]
 pub async fn project_claude_config(

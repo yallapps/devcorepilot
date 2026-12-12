@@ -12,6 +12,8 @@ import { DiffDialog } from "../git/DiffDialog";
 import { WorktreeDialog } from "../git/WorktreeDialog";
 import { SessionOverlaps } from "../git/Overlaps";
 import { ClaudeCard } from "../sessions/ClaudeCard";
+import { useLaunchSummary } from "../sessions/ClaudeLaunchOptions";
+import { subagentSummary, useSubagents } from "../../lib/subagents";
 import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
 import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
@@ -32,7 +34,7 @@ function Row({ label, children, copy }: { label: string; children: React.ReactNo
   );
 }
 
-const EVENT_KINDS = new Set(["started", "resumed", "resume_requested", "shell_restarted", "stop_requested", "exited", "spawn_failed", "orphan_detected", "orphan_terminated", "recovered_after_restart", "provider_session_id", "queue_prompt_sent", "secrets_injected"]);
+const EVENT_KINDS = new Set(["started", "resumed", "resume_requested", "shell_restarted", "stop_requested", "exited", "spawn_failed", "orphan_detected", "orphan_terminated", "recovered_after_restart", "provider_session_id", "queue_prompt_sent", "secrets_injected", "context_high", "interrupt_sent"]);
 
 function label(kind: string, t: T) {
   if (kind.startsWith("agent:")) return kind.slice(6);
@@ -166,6 +168,8 @@ function SessionMemory({ session }: { session: Session }) {
 
 export function SessionDetails({ session }: { session: Session }) {
   const t = useT();
+  const launchSummary = useLaunchSummary();
+  const agents = useSubagents((st) => st.agents[session.id]);
   const [events, setEvents] = useState<SessionEvent[]>([]);
   const projects = useApp((s) => s.projects);
   const project = projects.find((p) => p.id === session.projectId);
@@ -205,6 +209,8 @@ export function SessionDetails({ session }: { session: Session }) {
         <Row label={session.provider === "shell" ? t("layout.details.shell") : t("layout.details.sessionId")} copy={session.providerSessionId ?? undefined}>
           {session.provider === "shell" ? (session.shell ?? "—") : session.providerSessionId ?? (session.provider === "codex" || session.provider === "opencode" ? t("layout.details.afterFirstTurn") : session.provider === "gemini" ? t("layout.details.atStart") : "—")}
         </Row>
+        {launchSummary(session.launchOptions) && <Row label={t("sessions.launch.title")}>{launchSummary(session.launchOptions)}</Row>}
+        {session.live && agents && agents.length > 0 && <Row label={t("layout.details.subagents")}>{subagentSummary(agents)}</Row>}
         {session.pid != null && <Row label="PID">{session.pid}</Row>}
         <Row label={t("layout.details.created")}>{new Date(session.createdAt).toLocaleString(dateLocale())}</Row>
         <Row label={t("layout.details.lastActivity")}>{relativeTime(session.lastActivityAt)}</Row>

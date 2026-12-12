@@ -7,6 +7,7 @@ pub mod commands_discovery;
 pub mod commands_features;
 pub mod commands_memory;
 pub mod commands_organize;
+pub mod conversation;
 pub mod db;
 pub mod discovery;
 pub mod error;
@@ -292,7 +293,10 @@ pub fn run() {
             commands::session_archive,
             commands::session_delete,
             commands::session_events,
+            commands::session_conversation,
             commands::project_claude_config,
+            commands::sessions_subagents,
+            commands::external_conversation,
             commands::session_submit_prompt,
             commands::terminal_attach,
             commands::terminal_detach,

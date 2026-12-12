@@ -405,6 +405,18 @@ pub fn report(c: &Connection, days: i64) -> AppResult<UsageReport> {
 
 /// Usage ceiling (percent of a quota window) above which queued prompts are paused.
 /// Setting `usage.pauseAtPercent`; absent or 0 = off.
+/// Share of the context at which the user is warned (`usage.contextWarnPercent`, default 80;
+/// 0 turns it off).
+pub fn context_warn_pct(db: &crate::db::Database) -> Option<f64> {
+    let v = db
+        .with(|c| crate::db::repo::setting_get(c, "usage.contextWarnPercent"))
+        .ok()
+        .flatten()
+        .and_then(|v| v.as_f64())
+        .unwrap_or(80.0);
+    (1.0..=100.0).contains(&v).then_some(v)
+}
+
 pub fn ceiling(db: &crate::db::Database) -> Option<f64> {
     db.with(|c| crate::db::repo::setting_get(c, "usage.pauseAtPercent"))
         .ok()

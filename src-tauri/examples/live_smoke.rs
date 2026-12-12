@@ -106,6 +106,7 @@ fn main() {
             rows: Some(40),
             include_memory: None,
             shell: None,
+            launch: None,
         })
         .expect("launch");
     println!("[launch] session {} pid {:?}", rec.id, rec.pid);
@@ -310,6 +311,7 @@ fn main() {
                 rows: Some(40),
                 include_memory: None,
                 shell: None,
+                launch: None,
             })
             .expect("second session");
         let (m5, id5) = (mgr.clone(), rec2.id.clone());
