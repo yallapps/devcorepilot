@@ -10,6 +10,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# CI only checks out, builds and tests: a read-only token is enough.
+permissions:
+  contents: read
+
 jobs:
   test:
     name: Test (${{ matrix.os }})
