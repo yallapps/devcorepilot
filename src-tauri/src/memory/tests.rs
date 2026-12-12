@@ -120,6 +120,8 @@ fn summary_commands_use_documented_safe_options_only() {
             !all.iter()
                 .any(|x| x.contains("dangerously") || x.contains("bypass"))
         );
+        // Accepted through a .cmd launcher too (cmd.exe fallback).
+        assert!(crate::providers::detect::check_cmd_internal(all).is_ok());
     }
 }
 
