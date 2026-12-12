@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-12 (preview, Windows and Linux)
 
 ### Added
 - **Every agent session on this computer.** DevCorePilot now shows the Claude Code, Codex, Gemini CLI and OpenCode
