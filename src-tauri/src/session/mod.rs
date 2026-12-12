@@ -913,9 +913,10 @@ impl SessionManager {
         }
     }
 
-    /// A Stop from a conversation of the session: the one DevCorePilot started, or one the user
-    /// switched to (Codex `/new`, which has its own rollout file), not a helper thread sharing
-    /// its hooks (no rollout file): only those get the user's queued prompts.
+    /// A Stop from the conversation DevCorePilot knows for the session, not from a helper thread
+    /// sharing its hooks (Codex): only that one gets the user's queued prompts. Nothing documented
+    /// tells a conversation the user switched to (Codex `/new`) from a helper thread, so after
+    /// `/new` queued prompts are sent by hand: a missed delivery, never a prompt run twice.
     fn is_main_thread(&self, msg: &HookMessage) -> bool {
         let Ok(run) = self.get(&msg.session) else {
             return false;
@@ -930,7 +931,6 @@ impl SessionManager {
             .ok()
             .and_then(|r| r.provider_session_id);
         adapter.belongs_to_session(&sig, known.as_deref(), &run.cwd)
-            || adapter.belongs_to_session(&sig, None, &run.cwd)
     }
     /// Native notification about a session (for background work like scheduled prompts).
     pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
