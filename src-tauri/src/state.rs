@@ -46,6 +46,12 @@ impl SessionSink for TauriSink {
     fn usage_updated(&self) {
         let _ = self.app.emit("usage-updated", ());
     }
+    fn subagents_changed(&self, session_id: &str, agents: &[String]) {
+        let _ = self.app.emit(
+            "session-subagents",
+            serde_json::json!({ "id": session_id, "agents": agents }),
+        );
+    }
 
     /// Opt-in AI memory: summarize the session in the background once it ended (consent, auto
     /// mode, a real turn and quota headroom are all checked by `should_auto_summarize`).

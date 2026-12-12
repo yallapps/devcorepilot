@@ -9,6 +9,7 @@ import { api, errorMessage } from "../lib/api";
 import type { ProviderId, Session, SessionGroup, SessionStatus } from "../lib/types";
 import { AGENTS, providerMeta, SESSION_COLORS } from "../lib/utils";
 import { useApp } from "../stores/app";
+import { modeOf } from "../lib/mode";
 
 type StatusFilter = "all" | "live" | "needs_input" | "resumable" | "failed" | "archived";
 
@@ -16,12 +17,14 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
   const tt = useT();
   const { sessions, projects, openNewSession } = useApp();
   const [query, setQuery] = useState("");
-  const [prov, setProv] = useState<ProviderId | "">(provider ?? "");
+  // Claude mode: the history starts on Claude Code (the filter can still show the others).
+  const claudeMode = useApp((s) => modeOf(s.settings) === "claude");
+  const [prov, setProv] = useState<ProviderId | "">(provider ?? (claudeMode ? "claude-code" : ""));
   const [proj, setProj] = useState(projectId ?? "");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [results, setResults] = useState<Session[] | null>(null);
 
-  useEffect(() => setProv(provider ?? ""), [provider]);
+  useEffect(() => setProv(provider ?? (claudeMode ? "claude-code" : "")), [provider, claudeMode]);
 
   // Text search is executed in SQLite (name, directory, last message, project, provider id).
   useEffect(() => {
@@ -92,7 +95,7 @@ export function SessionList({ provider, projectId, title }: { provider?: Provide
             ))}
           </Select>
         )}
-        <Select className="w-40" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label={tt("pages.sessions.status")}>
+        <Select className="w-48" value={status} onChange={(e) => setStatus(e.target.value as StatusFilter)} aria-label={tt("pages.sessions.status")}>
           <option value="all">{tt("pages.sessions.anyStatus")}</option>
           <option value="live">{tt("pages.sessions.running")}</option>
           <option value="needs_input">{tt("status.waiting_for_input")}</option>

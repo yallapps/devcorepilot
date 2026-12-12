@@ -8,6 +8,7 @@ import {
   Code2,
   FileDown,
   LayoutTemplate,
+  MessageSquareText,
   Tags,
   MoreHorizontal,
   Pencil,
@@ -24,6 +25,7 @@ import { api, errorMessage } from "../../lib/api";
 import type { EditorInfo, Session } from "../../lib/types";
 import { sessionLifecycle } from "../../lib/utils";
 import { useApp } from "../../stores/app";
+import { ConversationDialog } from "./ConversationDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { ExportDialog, OrganizeDialog, ScheduleDialog } from "./OrganizeDialogs";
 import { Button, ConfirmDialog, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
@@ -152,7 +154,7 @@ export function SessionMenu({ session }: { session: Session }) {
   const [handoff, setHandoff] = useState(false);
   const [name, setName] = useState(session.name);
   const [muted, setMuted] = useSessionMute(session.id);
-  const [dialog, setDialog] = useState<null | "organize" | "schedule" | "export">(null);
+  const [dialog, setDialog] = useState<null | "organize" | "schedule" | "export" | "conversation">(null);
   const editors = useEditors();
   const toast = useApp((s) => s.toast);
 
@@ -178,6 +180,11 @@ export function SessionMenu({ session }: { session: Session }) {
           {lc !== "live" && (
             <MenuItem onSelect={() => cmd.open(session)}>
               <SquareTerminal /> {t("sessions.act.viewOutput")}
+            </MenuItem>
+          )}
+          {session.provider !== "shell" && (
+            <MenuItem onSelect={() => setDialog("conversation")}>
+              <MessageSquareText /> {t("sessions.conv.open")}
             </MenuItem>
           )}
           <MenuItem
@@ -219,6 +226,7 @@ export function SessionMenu({ session }: { session: Session }) {
                   sessionName: session.name,
                   initialPrompt: null,
                   groupId: session.groupId,
+                  launch: session.launchOptions ?? null,
                 });
                 toast({ kind: "success", title: t("sessions.act.templateSaved"), body: t("sessions.act.templateSavedBody", { name: tpl.name }) });
               } catch (e) {
@@ -311,6 +319,7 @@ export function SessionMenu({ session }: { session: Session }) {
       {dialog === "organize" && <OrganizeDialog session={session} onClose={() => setDialog(null)} />}
       {dialog === "schedule" && <ScheduleDialog session={session} onClose={() => setDialog(null)} />}
       {dialog === "export" && <ExportDialog session={session} onClose={() => setDialog(null)} />}
+      {dialog === "conversation" && <ConversationDialog target={{ sessionId: session.id }} title={session.name} onClose={() => setDialog(null)} />}
     </>
   );
 }

@@ -146,10 +146,13 @@ impl AgentProvider for CodexAdapter {
                 sig.state = Some(SessionState::Working);
                 sig.prompt = str_field(p, "prompt").map(str::to_string);
             }
-            "PostToolUse" => sig.state = Some(SessionState::Working),
+            "PostToolUse" => {
+                sig.state = Some(SessionState::Working);
+                sig.tool = super::permission_ask(p);
+            }
             "PermissionRequest" => {
                 sig.state = Some(SessionState::WaitingForInput);
-                sig.message = str_field(p, "tool_name").map(|t| format!("Approval requested: {t}"));
+                sig.permission = super::permission_ask(p);
                 sig.notify = Some(NotifyKind::NeedsInput);
             }
             "Stop" => {

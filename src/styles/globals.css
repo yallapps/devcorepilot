@@ -6,59 +6,61 @@
 /* ── Design tokens ─────────────────────────────────────────────── */
 :root,
 [data-theme="dark"] {
-  /* Black and neutral (no blue tint): surfaces step up from pure black. */
+  /* Black and electric blue only (redesign). Status colours are shades of blue; red is kept for errors. */
   --bg: #000000;
-  --bg-subtle: #050505;
-  --panel: #0c0c0c;
-  --panel-2: #121212;
-  --hover: #1a1a1a;
-  --border: #1f1f1f;
-  --border-strong: #2e2e2e;
-  --fg: #ededed;
-  --fg-muted: #a3a3a3;
-  --fg-subtle: #6f6f6f;
-  --accent: #7b6cff;
+  --bg-subtle: #03060b;
+  --panel: #070b12;
+  --panel-2: #0b1019;
+  --hover: #101827;
+  --border: #141c2a;
+  --border-strong: #22304a;
+  --fg: #e6edf7;
+  --fg-muted: #8a9bb4;
+  --fg-subtle: #55657e;
+  --accent: #3d8bff;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(123 108 255 / 0.14);
-  --ring: rgb(123 108 255 / 0.55);
-  --success: #3ecf8e;
-  --warning: #f5b544;
-  --danger: #f26d6d;
-  --info: #5aa9ff;
-  --claude: #e08a5f;
-  --codex: #4fd1b5;
-  --gemini: #7aa2ff;
-  --opencode: #d9b36c;
-  --shadow: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 8px 24px rgb(0 0 0 / 0.6);
+  --accent-soft: rgb(61 139 255 / 0.14);
+  --ring: rgb(61 139 255 / 0.55);
+  --glow: 0 0 0 1px rgb(61 139 255 / 0.45), 0 0 22px rgb(61 139 255 / 0.18);
+  --success: #3d8bff;
+  --warning: #5cc8ff;
+  --danger: #ff4d5e;
+  --info: #7ab4ff;
+  --claude: #4d9bff;
+  --codex: #7ab8ff;
+  --gemini: #a5ccff;
+  --opencode: #2f74e8;
+  --shadow: 0 1px 0 rgb(122 180 255 / 0.05) inset, 0 10px 30px rgb(0 0 0 / 0.7);
   --term-bg: #000000;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
-  --bg: #f6f7f9;
-  --bg-subtle: #eef0f4;
+  --bg: #ffffff;
+  --bg-subtle: #f5f7fa;
   --panel: #ffffff;
-  --panel-2: #f8f9fb;
-  --hover: #eef0f5;
-  --border: #e2e5ec;
-  --border-strong: #cfd4de;
-  --fg: #151821;
-  --fg-muted: #5a6273;
-  --fg-subtle: #858c9b;
-  --accent: #5b4cf0;
+  --panel-2: #f7f9fc;
+  --hover: #eef3fb;
+  --border: #e1e7f0;
+  --border-strong: #c9d3e2;
+  --fg: #05080d;
+  --fg-muted: #4a5568;
+  --fg-subtle: #7d8899;
+  --accent: #1662f0;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(91 76 240 / 0.1);
-  --ring: rgb(91 76 240 / 0.45);
-  --success: #12a66a;
-  --warning: #c98a10;
-  --danger: #d64545;
-  --info: #2f7fe0;
-  --claude: #c8693c;
-  --codex: #0f9e80;
-  --gemini: #3466d6;
-  --opencode: #98701c;
-  --shadow: 0 1px 2px rgb(16 24 40 / 0.06), 0 6px 20px rgb(16 24 40 / 0.06);
-  --term-bg: #fbfbfc;
+  --accent-soft: rgb(22 98 240 / 0.09);
+  --ring: rgb(22 98 240 / 0.45);
+  --glow: 0 0 0 1px rgb(22 98 240 / 0.4), 0 0 18px rgb(22 98 240 / 0.12);
+  --success: #1662f0;
+  --warning: #0a8fd6;
+  --danger: #d93a49;
+  --info: #3b7be8;
+  --claude: #1662f0;
+  --codex: #2f74e8;
+  --gemini: #5a8fe8;
+  --opencode: #0b4fc4;
+  --shadow: 0 1px 2px rgb(5 8 13 / 0.06), 0 6px 20px rgb(5 8 13 / 0.06);
+  --term-bg: #ffffff;
   color-scheme: light;
 }
 
@@ -84,9 +86,11 @@
   --color-codex: var(--codex);
   --color-gemini: var(--gemini);
   --color-opencode: var(--opencode);
-  --font-sans: "Inter Variable", "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "Helvetica Neue", Ubuntu, sans-serif;
-  --font-mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  /* The whole interface uses the bundled JetBrains Mono (redesign); system sans-serif only as a fallback. */
+  --font-sans: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", "Segoe UI", -apple-system, BlinkMacSystemFont, Ubuntu, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --shadow-panel: var(--shadow);
+  --shadow-glow: var(--glow);
 }
 
 /* ── Base ──────────────────────────────────────────────────────── */
@@ -146,6 +150,16 @@ code {
 }
 .animate-pulse-dot {
   animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+/* A session that waits for the user: an expanding ring around its status dot. */
+@keyframes ring-out {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning) 75%, transparent); }
+  70% { box-shadow: 0 0 0 6px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+.animate-ring {
+  animation: ring-out 1.4s ease-out infinite;
 }
 
 /* Session export: only the export content is printed (Print → "Save as PDF"). */

@@ -3,12 +3,14 @@ import { AlertTriangle, FolderOpen, Rocket } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useT, dateLocale } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
-import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
+import type { LaunchOptions, MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo, Worktree } from "../../lib/types";
 import { secretsFor } from "../SecretsSettings";
 import { AGENTS, basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
+import { modeOf } from "../../lib/mode";
 import { ProviderMark } from "../badges";
 import { Button, Dialog, Input, Label, Select, Textarea } from "../ui";
+import { ClaudeLaunchOptions, emptyLaunch, hasLaunchOptions } from "./ClaudeLaunchOptions";
 
 const NEW_WORKTREE = "__new_worktree__";
 
@@ -34,15 +36,19 @@ export function NewSessionDialog() {
   const [name, setName] = useState("");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const [launchOpts, setLaunchOpts] = useState<LaunchOptions>(emptyLaunch());
 
   useEffect(() => {
     if (!newSessionOpen) return;
     const installed = (p: ProviderId) => detections[p]?.installed;
-    setProvider(d.provider ?? AGENTS.find((p) => installed(p)) ?? "claude-code");
+    // Claude mode: Claude Code directly, no agent choice (an explicit default, e.g. a handoff, still wins).
+    const claudeMode = modeOf(useApp.getState().settings) === "claude";
+    setProvider(d.provider ?? (claudeMode ? "claude-code" : AGENTS.find((p) => installed(p)) ?? "claude-code"));
     setProjectId(d.projectId ?? projects[0]?.id ?? "");
     setWorktree(d.worktreePath ?? "");
     setName(d.name ?? "");
     setPrompt(d.initialPrompt ?? "");
+    setLaunchOpts(emptyLaunch());
   }, [newSessionOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -65,6 +71,8 @@ export function NewSessionDialog() {
     [sessions, cwd],
   );
   const isShell = provider === "shell";
+  // Claude mode: the agent is Claude Code, the picker is not shown.
+  const claudeOnly = useApp((s) => modeOf(s.settings) === "claude") && provider === "claude-code";
   const det = isShell ? undefined : detections[provider];
 
   // Plain terminals (B.5): shells installed on this computer.
@@ -96,6 +104,7 @@ export function NewSessionDialog() {
     }
     setName(tpl.sessionName ?? "");
     setPrompt(tpl.initialPrompt ?? "");
+    setLaunchOpts(tpl.launch ? { ...emptyLaunch(), ...tpl.launch } : emptyLaunch());
   };
 
   // Vault secrets this session will receive (names only).
@@ -163,6 +172,7 @@ export function NewSessionDialog() {
         initialPrompt: isShell ? undefined : prompt.trim() || undefined,
         includeMemory: provider !== "claude-code" ? false : memory ? includeMemory : undefined,
         shell: isShell ? shellId : undefined,
+        launch: provider === "claude-code" && hasLaunchOptions(launchOpts) ? launchOpts : undefined,
       });
       const groupId = templates.find((x) => x.id === templateId)?.groupId;
       upsertSession(groupId ? { ...(await api.sessionSetGroup(s.id, groupId).catch(() => s)), live: true } : s);
@@ -205,6 +215,17 @@ export function NewSessionDialog() {
             </Select>
           </div>
         )}
+        {claudeOnly ? (
+          <div className="flex items-center gap-3 rounded-lg border border-accent/40 bg-accent-soft p-3">
+            <ProviderMark provider="claude-code" size={28} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium">Claude Code</div>
+              <div className={cn("truncate text-[11px]", det?.installed === false ? "text-danger" : "text-fg-subtle")}>
+                {det == null ? t("common.detecting") : det.installed ? `v${det.version}` : t("common.notInstalled")} · {t("sessions.new.claudeMode")}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div>
           <Label>{t("sessions.new.agentOrTerminal")}</Label>
           <div className="grid grid-cols-3 gap-2">
@@ -254,6 +275,7 @@ export function NewSessionDialog() {
             </div>
           )}
         </div>
+        )}
 
         <div>
           <Label hint={<button className="text-accent hover:underline" onClick={addFolder}>{t("sessions.new.addFolder")}</button>}>{t("sessions.new.project")}</Label>
@@ -325,6 +347,7 @@ export function NewSessionDialog() {
             <Textarea rows={3} value={prompt} maxLength={20000} placeholder={t("sessions.new.promptPlaceholder")} onChange={(e) => setPrompt(e.target.value)} />
           </div>
         )}
+        {provider === "claude-code" && <ClaudeLaunchOptions key={templateId} value={launchOpts} onChange={setLaunchOpts} />}
         {memory && provider === "claude-code" && (
           <div className="rounded-md border border-border bg-panel p-2.5 text-xs">
             <label className="flex items-center gap-2">

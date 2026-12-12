@@ -21,6 +21,9 @@ pub const HOOK_EVENTS: &[&str] = &[
     "Stop",
     "StopFailure",
     "SessionEnd",
+    "PreCompact",
+    "SubagentStart",
+    "SubagentStop",
 ];
 
 const TOOL_EVENTS: &[&str] = &["PermissionRequest", "PostToolUse"];
@@ -295,21 +298,50 @@ impl AgentProvider for ClaudeCodeAdapter {
             provider_session_id: str_field(p, "session_id").map(str::to_string),
             ..Default::default()
         };
+        // Subagents running for this session (shown, never acted on).
+        if let Some(agent) = str_field(p, "agent_id") {
+            match event.as_str() {
+                "SubagentStart" => {
+                    let kind = str_field(p, "agent_type").unwrap_or("agent");
+                    sig.subagent = Some(super::SubagentChange::Start(agent.into(), kind.into()));
+                    sig.note = Some(kind.to_string());
+                    return Some(sig);
+                }
+                "SubagentStop" => {
+                    sig.subagent = Some(super::SubagentChange::Stop(agent.into()));
+                    sig.note = str_field(p, "agent_type").map(str::to_string);
+                    return Some(sig);
+                }
+                _ => {}
+            }
+        }
         // Hooks fired inside subagents must not change the main session state.
         if p.get("agent_id").is_some() && event != "Notification" && event != "PermissionRequest" {
             return Some(sig);
         }
         match event.as_str() {
-            "SessionStart" => sig.state = Some(SessionState::Ready),
+            "SessionStart" => {
+                // After a compaction (`source: "compact"`) Claude may still be in its turn: that
+                // start says nothing about being ready, so no prompt can be sent on it.
+                if str_field(p, "source") == Some("compact") {
+                    sig.note = Some("compact".into());
+                } else {
+                    sig.state = Some(SessionState::Ready);
+                }
+            }
+            "PreCompact" => sig.note = str_field(p, "trigger").map(str::to_string),
             "UserPromptSubmit" => {
                 sig.state = Some(SessionState::Working);
                 sig.prompt = str_field(p, "prompt").map(str::to_string);
             }
-            "PostToolUse" => sig.state = Some(SessionState::Working),
+            "PostToolUse" => {
+                sig.state = Some(SessionState::Working);
+                sig.tool = super::permission_ask(p);
+            }
             "PermissionRequest" => {
                 sig.state = Some(SessionState::WaitingForInput);
-                sig.message =
-                    str_field(p, "tool_name").map(|t| format!("Permission requested: {t}"));
+                // The message is written in the interface language from this (session layer).
+                sig.permission = super::permission_ask(p);
                 sig.notify = Some(NotifyKind::NeedsInput);
             }
             "Notification" => {
@@ -578,6 +610,71 @@ mod tests {
         assert_eq!(s.state, Some(SessionState::WaitingForInput));
         assert_eq!(s.notify, Some(NotifyKind::NeedsInput));
         assert_eq!(s.provider_session_id.as_deref(), Some("x"));
+        // Subagents are followed, without changing the session state.
+        let s = a
+            .interpret_event(
+                &json!({"hook_event_name":"SubagentStart","agent_id":"a1","agent_type":"Explore"}),
+            )
+            .unwrap();
+        assert_eq!(s.state, None);
+        assert_eq!(
+            s.subagent,
+            Some(crate::providers::SubagentChange::Start(
+                "a1".into(),
+                "Explore".into()
+            ))
+        );
+        let s = a
+            .interpret_event(
+                &json!({"hook_event_name":"SubagentStop","agent_id":"a1","agent_type":"Explore"}),
+            )
+            .unwrap();
+        assert_eq!(
+            (s.state, s.subagent),
+            (
+                None,
+                Some(crate::providers::SubagentChange::Stop("a1".into()))
+            )
+        );
+        // A start after a compaction is not a measured Ready (Claude may still be working).
+        let s = a
+            .interpret_event(&json!({"hook_event_name":"SessionStart","source":"compact"}))
+            .unwrap();
+        assert_eq!((s.state, s.note.as_deref()), (None, Some("compact")));
+        let s = a
+            .interpret_event(&json!({"hook_event_name":"SessionStart","source":"startup"}))
+            .unwrap();
+        assert_eq!(s.state, Some(SessionState::Ready));
+        let s = a
+            .interpret_event(&json!({"hook_event_name":"PreCompact","trigger":"auto"}))
+            .unwrap();
+        assert_eq!(
+            (s.state, s.note.as_deref(), s.notify),
+            (None, Some("auto"), None)
+        );
+        let s = a
+            .interpret_event(
+                &json!({"hook_event_name":"PermissionRequest","tool_name":"Bash",
+                "tool_input":{"command":"npm   test\n  -- --watch","description":"Run tests"}}),
+            )
+            .unwrap();
+        assert_eq!(s.state, Some(SessionState::WaitingForInput));
+        assert_eq!(s.notify, Some(NotifyKind::NeedsInput));
+        let ask = s.permission.unwrap();
+        assert_eq!(
+            (ask.tool.as_str(), ask.detail.as_deref()),
+            ("Bash", Some("npm test -- --watch"))
+        );
+        let s = a
+            .interpret_event(
+                &json!({"hook_event_name":"PermissionRequest","tool_name":"Edit",
+                "tool_input":{"file_path":"C:/app/src/main.rs","old_string":"a","new_string":"b"}}),
+            )
+            .unwrap();
+        assert_eq!(
+            s.permission.unwrap().detail.as_deref(),
+            Some("C:/app/src/main.rs")
+        );
         let s = a
             .interpret_event(&json!({"hook_event_name":"Stop","last_assistant_message":"Done"}))
             .unwrap();

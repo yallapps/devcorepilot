@@ -284,6 +284,7 @@ fn new_ui_readopts_running_session_and_records_exit() {
             rows: Some(30),
             include_memory: None,
             shell: None,
+            launch: None,
         })
         .unwrap();
     assert!(mgr1.is_running(&rec.id));
@@ -383,6 +384,7 @@ fn exit_while_ui_closed_is_recorded_without_notification() {
             rows: None,
             include_memory: None,
             shell: None,
+            launch: None,
         })
         .unwrap();
     ui1.disconnect();
@@ -463,6 +465,7 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
             rows: None,
             include_memory: None,
             shell: None,
+            launch: None,
         })
         .unwrap();
     // Another client takes the host connection: ours drops without warning.

@@ -7,6 +7,8 @@ import { CommandPalette } from "./components/CommandPalette";
 import { NewSessionDialog } from "./components/sessions/NewSessionDialog";
 import { BroadcastDialog } from "./components/sessions/OrganizeDialogs";
 import { Button, Dialog, Spinner, TooltipProvider } from "./components/ui";
+import { refreshContextUse } from "./lib/contextUse";
+import { watchSubagents } from "./lib/subagents";
 import { api, isTauri, onOpenSession, onQuitRequested, onSessionBackendChanged, onSessionUpdated, onUsageUpdated } from "./lib/api";
 import { AnalyticsPage } from "./pages/Analytics";
 import { MemoryPage } from "./pages/Memory";
@@ -24,6 +26,7 @@ import { useT } from "./i18n";
 import { LanguageSync } from "./i18n/LanguageSync";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { OverlapWatcher } from "./components/git/Overlaps";
+import { terminalFontMigration } from "./lib/fonts";
 import { useApp } from "./stores/app";
 
 function Toaster() {
@@ -187,6 +190,12 @@ function Page() {
 
 export default function App() {
   const { booted, bootError, boot, upsertSession, route } = useApp();
+  // Redesign: the terminals move to the built-in font once (a saved 0.4.0 default only).
+  useEffect(() => {
+    if (!booted) return;
+    const st = useApp.getState();
+    for (const [k, v] of Object.entries(terminalFontMigration(st.settings))) void st.setSetting(k, v);
+  }, [booted]);
   const t = useT();
   useShortcuts();
 
@@ -198,7 +207,12 @@ export default function App() {
     // Quotas: pushed on every new sample, re-read every minute so expired windows disappear.
     const refreshQuota = () => void useApp.getState().refreshQuota();
     refreshQuota();
-    const un3 = onUsageUpdated(refreshQuota);
+    refreshContextUse(0);
+    const unSub = watchSubagents();
+    const un3 = onUsageUpdated(() => {
+      refreshQuota();
+      refreshContextUse();
+    });
     const un4 = onOpenSession((id) => {
       const st = useApp.getState();
       if (id && st.sessions[id]) st.openInWorkspace(id);
@@ -210,6 +224,7 @@ export default function App() {
       void un2.then((f) => f());
       void un3.then((f) => f());
       void un4.then((f) => f());
+      unSub();
       window.clearInterval(timer);
     };
   }, [boot, upsertSession]);

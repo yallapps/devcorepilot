@@ -195,11 +195,14 @@ pub struct SessionTemplate {
     pub session_name: Option<String>,
     pub initial_prompt: Option<String>,
     pub group_id: Option<String>,
+    /// Claude Code options of sessions made from this template.
+    #[serde(default)]
+    pub launch: Option<crate::providers::LaunchOptions>,
 }
 
 pub fn template_list(c: &Connection) -> AppResult<Vec<SessionTemplate>> {
     let mut st = c.prepare(
-        "SELECT id, name, provider, project_id, session_name, initial_prompt, group_id FROM session_templates ORDER BY name",
+        "SELECT id, name, provider, project_id, session_name, initial_prompt, group_id, launch_options FROM session_templates ORDER BY name",
     )?;
     let v = st
         .query_map([], |r| {
@@ -211,6 +214,9 @@ pub fn template_list(c: &Connection) -> AppResult<Vec<SessionTemplate>> {
                 session_name: r.get(4)?,
                 initial_prompt: r.get(5)?,
                 group_id: r.get(6)?,
+                launch: r
+                    .get::<_, Option<String>>(7)?
+                    .and_then(|j| serde_json::from_str(&j).ok()),
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -227,6 +233,14 @@ pub fn template_save(c: &Connection, t: SessionTemplate) -> AppResult<SessionTem
             "the initial prompt is too long".into(),
         ));
     }
+    let launch = t.launch.clone().unwrap_or_default().normalized();
+    if let Some(p) = crate::providers::ProviderId::parse(&t.provider) {
+        launch.validate(p).map_err(AppError::Validation)?;
+    }
+    let launch_json = (!launch.is_empty())
+        .then(|| serde_json::to_string(&launch))
+        .transpose()
+        .map_err(|e| AppError::Validation(e.to_string()))?;
     let name = clean_name(&t.name, 100)?;
     let ts = now();
     let existing: Option<String> = c
@@ -238,11 +252,11 @@ pub fn template_save(c: &Connection, t: SessionTemplate) -> AppResult<SessionTem
         .optional()?;
     let id = existing.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     c.execute(
-        "INSERT INTO session_templates (id, name, provider, project_id, session_name, initial_prompt, group_id, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
+        "INSERT INTO session_templates (id, name, provider, project_id, session_name, initial_prompt, group_id, created_at, updated_at, launch_options)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)
          ON CONFLICT(id) DO UPDATE SET provider = ?3, project_id = ?4, session_name = ?5, initial_prompt = ?6,
-           group_id = ?7, updated_at = ?8",
-        params![id, name, t.provider, t.project_id, t.session_name, t.initial_prompt, t.group_id, ts],
+           group_id = ?7, updated_at = ?8, launch_options = ?9",
+        params![id, name, t.provider, t.project_id, t.session_name, t.initial_prompt, t.group_id, ts, launch_json],
     )?;
     template_list(c)?
         .into_iter()

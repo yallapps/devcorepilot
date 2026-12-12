@@ -210,6 +210,7 @@ export function SettingsPage() {
           <Field label={t("settings.notifications.turnComplete")} hint={t("settings.notifications.turnCompleteHint")}>{toggle("notifications.turnComplete")}</Field>
           <Field label={t("settings.notifications.failures")}>{toggle("notifications.failures")}</Field>
           <Field label={t("settings.notifications.sessionFinished")}>{toggle("notifications.sessionFinished")}</Field>
+          <Field label={t("settings.notifications.contextHigh")}>{toggle("notifications.contextHigh")}</Field>
           <Field label={t("settings.notifications.onlyUnfocused")}>{toggle("notifications.onlyWhenUnfocused")}</Field>
           <Field label={t("settings.notifications.sound")} hint={t("settings.notifications.soundHint")}>{toggle("notifications.sound", false)}</Field>
           <Field label={t("settings.notifications.group")} hint={t("settings.notifications.groupHint")}>
@@ -238,6 +239,17 @@ export function SettingsPage() {
             >
               <option value="0">{t("common.off")}</option>
               {[80, 90, 95, 99].map((n) => <option key={n} value={n}>{n}%</option>)}
+            </Select>
+          </Field>
+          <Field label={t("settings.usage.contextWarn")} hint={t("settings.usage.contextWarnHint")}>
+            <Select
+              className="w-28"
+              aria-label={t("settings.usage.contextWarn")}
+              value={String(settings["usage.contextWarnPercent"] ?? 80)}
+              onChange={(e) => void setSetting("usage.contextWarnPercent", Number(e.target.value))}
+            >
+              <option value="0">{t("common.off")}</option>
+              {[70, 80, 90].map((n) => <option key={n} value={n}>{n}%</option>)}
             </Select>
           </Field>
         </Section>

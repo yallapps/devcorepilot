@@ -1,10 +1,11 @@
-import { BarChart3, Brain, Command, Layers, Plus, Search, Send, Settings, SquareTerminal } from "lucide-react";
+import { BarChart3, BookText, Brain, Command, FolderGit2, LayoutDashboard, Layers, Plus, Search, Send, Settings, SquareTerminal } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import type { SearchHit } from "../lib/types";
-import { cn } from "../lib/utils";
+import { AGENTS, cn, providerMeta } from "../lib/utils";
 import { useLang, useT, type MessageKey } from "../i18n";
 import { selectSessionsSorted, useApp } from "../stores/app";
+import { inMode, modeOf } from "../lib/mode";
 import { ProviderMark } from "./badges";
 
 interface Item {
@@ -87,10 +88,21 @@ export function CommandPalette({ open, onClose, onBroadcast }: { open: boolean; 
       { id: "mem", section: "layout.palette.actions", label: t("layout.palette.memory"), icon: <Brain />, run: go(() => navigate({ name: "memory" })) },
       { id: "use", section: "layout.palette.actions", label: t("layout.palette.usage"), icon: <BarChart3 />, run: go(() => navigate({ name: "analytics" })) },
       { id: "set", section: "layout.palette.actions", label: t("layout.palette.settings"), icon: <Settings />, hint: "Ctrl ,", run: go(() => navigate({ name: "settings" })) },
+      // Pages that are no longer in the sidebar (redesign) stay one search away.
+      { id: "dash", section: "layout.palette.actions", label: t("layout.dashboard"), icon: <LayoutDashboard />, run: go(() => navigate({ name: "dashboard" })) },
+      { id: "proj", section: "layout.palette.actions", label: t("layout.projects"), icon: <FolderGit2 />, run: go(() => navigate({ name: "projects" })) },
+      { id: "prm", section: "layout.palette.actions", label: t("layout.promptLibrary"), icon: <BookText />, run: go(() => navigate({ name: "prompts" })) },
+      ...AGENTS.filter((p) => inMode({ provider: p }, modeOf(useApp.getState().settings))).map((p) => ({
+        id: `agent-${p}`,
+        section: "layout.palette.actions" as MessageKey,
+        label: providerMeta[p].label,
+        icon: <ProviderMark provider={p} size={16} />,
+        run: go(() => navigate({ name: "provider", id: p })),
+      })),
     ] as Item[]).filter((a) => !term || a.label.toLowerCase().includes(term));
     if (actionsOnly) return actions;
     const byName: Item[] = selectSessionsSorted(sessions)
-      .filter((s) => !s.archived && (!term || s.name.toLowerCase().includes(term)))
+      .filter((s) => !s.archived && inMode(s, modeOf(useApp.getState().settings)) && (!term || s.name.toLowerCase().includes(term)))
       .slice(0, 8)
       .map((s) => ({
         id: `s:${s.id}`,

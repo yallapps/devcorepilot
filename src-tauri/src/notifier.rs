@@ -43,6 +43,7 @@ impl Filter<'_> {
                 "notifications.failures"
             }
             NotificationKind::SessionFinished => "notifications.sessionFinished",
+            NotificationKind::ContextHigh => "notifications.contextHigh",
         };
         if !self.flag(key, true) {
             return false;

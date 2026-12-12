@@ -14,6 +14,7 @@ pub const MIGRATIONS: &[(i64, &str)] = &[
     (6, V6),
     (7, V7),
     (8, V8),
+    (9, V9),
 ];
 
 const V1: &str = r#"
@@ -275,4 +276,11 @@ CREATE UNIQUE INDEX idx_secrets_scope_name ON secrets(COALESCE(project_id, ''), 
 /// Plain shell terminals (B.5): which shell a `shell` session runs.
 const V8: &str = r#"
 ALTER TABLE sessions ADD COLUMN shell TEXT;
+"#;
+
+/// Claude Code options chosen per session and per template (model, effort, permission mode,
+/// extra folders), as JSON.
+const V9: &str = r#"
+ALTER TABLE sessions ADD COLUMN launch_options TEXT;
+ALTER TABLE session_templates ADD COLUMN launch_options TEXT;
 "#;

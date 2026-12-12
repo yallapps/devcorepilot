@@ -91,6 +91,12 @@ fn pin_color_and_templates() {
             session_name: Some("Triage".into()),
             initial_prompt: Some("Look at the failing tests".into()),
             group_id: None,
+            launch: Some(crate::providers::LaunchOptions {
+                model: Some(" opus ".into()),
+                effort: Some("high".into()),
+                permission_mode: Some("plan".into()),
+                add_dirs: vec![],
+            }),
         };
         let saved = template_save(c, t.clone())?;
         // Same name replaces instead of duplicating.
@@ -104,6 +110,19 @@ fn pin_color_and_templates() {
         assert_eq!(saved.id, again.id);
         assert_eq!(template_list(c)?.len(), 1);
         assert_eq!(template_list(c)?[0].initial_prompt.as_deref(), Some("v2"));
+        // Launch options are kept, trimmed.
+        let l = template_list(c)?[0].launch.clone().unwrap();
+        assert_eq!(
+            (l.model.as_deref(), l.permission_mode.as_deref()),
+            (Some("opus"), Some("plan"))
+        );
+        // A mode where Claude would not ask is refused.
+        let mut bad = t.clone();
+        bad.launch = Some(crate::providers::LaunchOptions {
+            permission_mode: Some("bypassPermissions".into()),
+            ..Default::default()
+        });
+        assert!(template_save(c, bad).is_err());
         assert!(
             template_save(
                 c,

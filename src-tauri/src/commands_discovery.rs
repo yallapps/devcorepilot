@@ -33,7 +33,19 @@ pub async fn external_sessions_list(
 ) -> AppResult<ExternalList> {
     let st = state.inner().clone();
     blocking(move || {
-        let (sessions, warnings) = discovery::list(&st.db, limit.unwrap_or(60).clamp(1, 300))?;
+        let (sessions, warnings) =
+            discovery::list(&st.db, &st.data_dir, limit.unwrap_or(60).clamp(1, 300))?;
+        Ok(ExternalList { sessions, warnings })
+    })
+    .await
+}
+
+/// Agent sessions running on this computer outside DevCorePilot, whatever started them (TD-033).
+#[tauri::command]
+pub async fn external_running(state: State<'_, Arc<AppState>>) -> AppResult<ExternalList> {
+    let st = state.inner().clone();
+    blocking(move || {
+        let (sessions, warnings) = discovery::list_running(&st.db, &st.data_dir)?;
         Ok(ExternalList { sessions, warnings })
     })
     .await

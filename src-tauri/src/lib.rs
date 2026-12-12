@@ -1,11 +1,13 @@
 //! DevCorePilot — The Ultimate AI Coding Workspace (YallApps).
 
+pub mod claude_config;
 pub mod codex_hooks;
 pub mod commands;
 pub mod commands_discovery;
 pub mod commands_features;
 pub mod commands_memory;
 pub mod commands_organize;
+pub mod conversation;
 pub mod db;
 pub mod discovery;
 pub mod error;
@@ -291,6 +293,10 @@ pub fn run() {
             commands::session_archive,
             commands::session_delete,
             commands::session_events,
+            commands::session_conversation,
+            commands::project_claude_config,
+            commands::sessions_subagents,
+            commands::external_conversation,
             commands::session_submit_prompt,
             commands::terminal_attach,
             commands::terminal_detach,
@@ -344,6 +350,7 @@ pub fn run() {
             commands_memory::ai_memory_summarize,
             commands_memory::ai_memory_backfill,
             commands_discovery::external_sessions_list,
+            commands_discovery::external_running,
             commands_discovery::external_session_open,
             commands_organize::groups_list,
             commands_organize::group_create,

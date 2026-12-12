@@ -9,6 +9,10 @@
 //! - **Codex, history**: rollout files `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` (observed
 //!   format, already used best effort by TD-008): `session_meta` + first user message.
 //!
+//! - **Any agent, running sessions started by any program** (TD-033): the operating system's
+//!   process list (program, arguments, folder, start time, parents), see [`processes`]. Status
+//!   unknown; the program that started the session is named (`launcher`).
+//!
 //! Resuming always goes through the providers' documented `--resume` / `resume` / `fork`.
 
 use crate::db::Database;
@@ -45,6 +49,9 @@ pub struct ExternalSession {
     pub source: &'static str,
     /// Registered DevCorePilot project for this folder, if any.
     pub project_id: Option<String>,
+    /// Program that started a running session (Claude Sessions Manager, Windows Terminal,
+    /// PowerShell…), from the process list.
+    pub launcher: Option<String>,
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -129,6 +136,7 @@ pub fn parse_claude_agents(json: &str) -> Vec<ExternalSession> {
                 confidence: "documented",
                 source: "claude agents --json",
                 project_id: None,
+                launcher: None,
             })
         })
         .collect()
@@ -243,6 +251,7 @@ pub fn read_claude_transcript(path: &Path) -> Option<ExternalSession> {
         confidence: "best-effort",
         source: "Claude transcript file",
         project_id: None,
+        launcher: None,
     })
 }
 
@@ -319,6 +328,7 @@ pub fn read_codex_rollout(path: &Path) -> Option<ExternalSession> {
         confidence: "best-effort",
         source: "Codex rollout file",
         project_id: None,
+        launcher: None,
     })
 }
 
@@ -376,10 +386,15 @@ pub fn merge(
     let mut by_id: HashMap<String, ExternalSession> = HashMap::new();
     let mut order: Vec<String> = Vec::new();
     for s in active.into_iter().chain(history) {
-        if known.contains(&s.provider_session_id) {
+        if !s.provider_session_id.is_empty() && known.contains(&s.provider_session_id) {
             continue;
         }
-        let key = s.provider_session_id.clone();
+        // A running session whose id is unknown (process list) is keyed by its process.
+        let key = if s.provider_session_id.is_empty() {
+            format!("pid:{}", s.pid.unwrap_or(0))
+        } else {
+            s.provider_session_id.clone()
+        };
         match by_id.get_mut(&key) {
             Some(cur) => {
                 cur.title = cur.title.clone().or(s.title);
@@ -410,23 +425,125 @@ pub fn merge(
     out
 }
 
-/// Everything DevCorePilot can see outside itself.
-pub fn list(db: &Database, limit: usize) -> AppResult<(Vec<ExternalSession>, Vec<String>)> {
+fn rfc3339_secs(secs: u64) -> Option<String> {
+    chrono::DateTime::from_timestamp(secs as i64, 0)
+        .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+}
+
+/// What belongs to this DevCorePilot: the processes of its sessions, and the programs it runs
+/// (itself, its session host copies under its data folder).
+pub struct Own {
+    pub pids: HashSet<u32>,
+    pub exe: Option<PathBuf>,
+    pub host_dir: Option<PathBuf>,
+}
+
+impl Own {
+    fn owns(&self, a: &processes::RunningAgent) -> bool {
+        self.pids.contains(&a.pid)
+            || a.ancestors.iter().any(|p| self.pids.contains(p))
+            || a.ancestor_exes.iter().any(|e| {
+                self.exe.as_ref().is_some_and(|x| {
+                    crate::git::same_location(&x.to_string_lossy(), &e.to_string_lossy())
+                }) || self.host_dir.as_ref().is_some_and(|d| e.starts_with(d))
+            })
+    }
+}
+
+/// Combine Claude's documented list with the process list: Claude entries get their launcher;
+/// agents only seen as processes are added with an unknown status. Sessions of this DevCorePilot
+/// (started by it, or a session it runs) are left out.
+pub fn combine_running(
+    claude: Vec<ExternalSession>,
+    agents: Vec<processes::RunningAgent>,
+    own: &Own,
+) -> Vec<ExternalSession> {
+    let own_claude: HashSet<u32> = agents
+        .iter()
+        .filter(|a| own.owns(a))
+        .map(|a| a.pid)
+        .collect();
+    let mut out: Vec<ExternalSession> = claude
+        .into_iter()
+        .filter(|s| {
+            !s.pid
+                .is_some_and(|p| own.pids.contains(&p) || own_claude.contains(&p))
+        })
+        .collect();
+    for a in agents {
+        if own.owns(&a) {
+            continue;
+        }
+        if let Some(s) = out.iter_mut().find(|s| s.pid == Some(a.pid)) {
+            s.launcher = a.launcher.clone();
+            continue;
+        }
+        if a.provider == ProviderId::ClaudeCode
+            && a.session_id
+                .as_ref()
+                .is_some_and(|id| out.iter().any(|s| &s.provider_session_id == id))
+        {
+            continue;
+        }
+        out.push(ExternalSession {
+            provider: a.provider,
+            provider_session_id: a.session_id.clone().unwrap_or_default(),
+            cwd: a.cwd.clone(),
+            title: None,
+            first_prompt: None,
+            updated_at: rfc3339_secs(a.start),
+            active: true,
+            pid: Some(a.pid),
+            kind: Some("process".into()),
+            status: None,
+            confidence: "process",
+            source: "process list",
+            project_id: None,
+            launcher: a.launcher.clone(),
+        });
+    }
+    out
+}
+
+/// PIDs of the sessions this DevCorePilot runs (not ended).
+fn own_pids(db: &Database) -> AppResult<HashSet<u32>> {
+    db.with(|c| {
+        let mut st =
+            c.prepare("SELECT pid FROM sessions WHERE pid IS NOT NULL AND ended_at IS NULL")?;
+        let v = st
+            .query_map([], |r| r.get::<_, i64>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(v.into_iter()
+            .filter_map(|p| u32::try_from(p).ok())
+            .collect())
+    })
+}
+
+/// Agent sessions running on this computer outside this DevCorePilot, whatever started them.
+pub fn running(db: &Database, data_dir: &Path) -> AppResult<(Vec<ExternalSession>, Vec<String>)> {
     let mut warnings = Vec::new();
-    let active = match claude_active(db) {
+    let claude = match claude_active(db) {
         Ok(v) => v,
         Err(e) => {
             warnings.push(format!("Claude Code running sessions unavailable: {e}"));
             Vec::new()
         }
     };
-    let mut history = claude_config_dir()
-        .map(|d| claude_history(&d, limit))
-        .unwrap_or_default();
-    if let Some(root) = codex::codex_home().map(|h| h.join("sessions")) {
-        history.extend(codex_history(&root, limit));
-    }
-    let (known, projects) = db.with(|c| {
+    let agents = processes::find_agents(&processes::snapshot());
+    let own = Own {
+        pids: own_pids(db)?,
+        exe: std::env::current_exe().ok(),
+        host_dir: Some(data_dir.join("host")),
+    };
+    Ok((combine_running(claude, agents, &own), warnings))
+}
+
+/// Provider session ids DevCorePilot already manages, and its projects as (id, folder).
+type KnownAndProjects = (HashSet<String>, Vec<(String, String)>);
+
+/// Sessions known to this DevCorePilot (left out) and registered projects (matched by folder).
+fn known_and_projects(db: &Database) -> AppResult<KnownAndProjects> {
+    db.with(|c| {
         let mut st = c.prepare(
             "SELECT provider_session_id FROM sessions WHERE provider_session_id IS NOT NULL",
         )?;
@@ -438,9 +555,37 @@ pub fn list(db: &Database, limit: usize) -> AppResult<(Vec<ExternalSession>, Vec
             .map(|p| (p.id, p.path))
             .collect::<Vec<_>>();
         Ok((known, projects))
-    })?;
+    })
+}
+
+/// Running sessions only (no history): cheap enough to refresh often.
+pub fn list_running(
+    db: &Database,
+    data_dir: &Path,
+) -> AppResult<(Vec<ExternalSession>, Vec<String>)> {
+    let (active, warnings) = running(db, data_dir)?;
+    let (known, projects) = known_and_projects(db)?;
+    Ok((merge(active, Vec::new(), &known, &projects), warnings))
+}
+
+/// Everything DevCorePilot can see outside itself.
+pub fn list(
+    db: &Database,
+    data_dir: &Path,
+    limit: usize,
+) -> AppResult<(Vec<ExternalSession>, Vec<String>)> {
+    let (active, warnings) = running(db, data_dir)?;
+    let mut history = claude_config_dir()
+        .map(|d| claude_history(&d, limit))
+        .unwrap_or_default();
+    if let Some(root) = codex::codex_home().map(|h| h.join("sessions")) {
+        history.extend(codex_history(&root, limit));
+    }
+    let (known, projects) = known_and_projects(db)?;
     Ok((merge(active, history, &known, &projects), warnings))
 }
+
+pub mod processes;
 
 #[cfg(test)]
 mod tests;

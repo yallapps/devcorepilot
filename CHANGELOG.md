@@ -1,5 +1,58 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **What Claude asks permission for, without opening the terminal.** A session waiting for an approval shows the tool
+  and what it acts on ("Permission requested: Bash — npm test", a file path relative to the session folder) in the
+  sidebar, the details and the notification, from the documented `PermissionRequest` fields. Nothing is ever approved.
+- **Claude options per session.** New session › Claude options: model (`--model`), effort (`--effort`), permission mode
+  (Ask, Accept edits, Plan — modes where Claude acts without asking are not offered) and extra folders (`--add-dir`).
+  Kept with the session (a resume starts it the same way) and with templates.
+- **Conversation view.** Session menu › Conversation: prompts, tools used and answers, latest turn first in view, with a
+  search. *Measured* from the documented events DevCorePilot saw, or the *whole* conversation read from Claude Code's
+  file (*estimated*: its format is not documented). A copy of an outside conversation opens on its whole history; the
+  card of a session running elsewhere has it too.
+- **Drop files on a terminal** to insert their paths at the prompt (quoted when needed, never followed by Enter);
+  Claude Code reads an image from its path. Ctrl+V with no text says how to paste an image (Alt+V).
+- **Context nearly full.** Measured from Claude's status line: the session is marked in the list (`ctx 85%`) and a
+  notification says so once (Settings › Usage, default 80 %, can be off), again only after the context went down.
+- **Subagents** running for a session (documented `SubagentStart` / `SubagentStop`) are counted in the list and named
+  in the details, also while they run in the background after the turn ended.
+- **Project › Claude**: the project's `CLAUDE.md`, commands, skills, subagents, MCP servers of `.mcp.json` (names and
+  transport only, never their keys) and settings files, each one click from the editor.
+- **Interrupt** button on a working agent (sends Escape, the agents' documented interrupt key, only on that click).
+- **Benchmarks** (docs/BENCHMARKS.md): 0.5.0 is usable 0.75 s after launch and uses about 208 MB idle on the
+  reference machine.
+
+### Fixed
+- After a compaction Claude reports `SessionStart` with `source: "compact"`, possibly in the middle of a turn: it no
+  longer counts as a measured *Ready* (which could let a queued prompt be sent while Claude was still working).
+- After an interrupt (Escape) a session no longer stays *Working* forever: it is shown *Ready, estimated* (Claude reports
+  no event for an interrupt), so nothing is sent automatically until a documented event measures it again.
+- Hook payloads are trimmed by the relay to the fields DevCorePilot uses: writing a large file no longer loses its
+  event, and file contents no longer travel to the manager.
+
+## 0.5.0 — 2026-12-12 (preview, Windows and Linux)
+
+### Added
+- **Every agent session on this computer.** DevCorePilot now shows the Claude Code, Codex, Gemini CLI and OpenCode
+  sessions running anywhere on the machine, whatever started them (another session manager, Windows Terminal,
+  PowerShell, cmd, VS Code…): sidebar section "Elsewhere on this computer" and the history's "Outside DevCorePilot".
+  Claude's status comes from its documented `claude agents --json`; the other agents are read from the system's
+  process list (program, folder, start time, parent program), so their status is shown as unknown.
+- **Claude mode.** A switch (Claude | All agents) shows Claude Code only: sidebar, workspace tabs, new session
+  (Claude starts directly), search palette and history. A Claude panel in the session details shows the 5-hour and
+  7-day quotas and the context used (measured) and the cost (estimated).
+- **Session tabs** above the workspace panes, in the sidebar's order; Alt+1…9 opens a running session.
+
+### Changed
+- **Redesign.** Black and electric blue only, in dark and light mode (no more orange or violet; agents are told
+  apart by their letter); JetBrains Mono, now built in, for the whole interface and the terminals. New sidebar:
+  new session, search (Ctrl+K), filters by measured status with counts, running sessions grouped by project with
+  number, agent, status, worktree and age, quotas, and a row of icons (workspace, projects, history, prompts,
+  memory, settings). The dashboard, usage and agent pages left the sidebar and stay one search away (Ctrl+K).
+
 ## 0.4.0 — 2026-12-01 (preview, Windows and Linux)
 
 ### Added

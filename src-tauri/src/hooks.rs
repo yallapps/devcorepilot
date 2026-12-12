@@ -13,6 +13,22 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAX_PAYLOAD: u64 = 1024 * 1024;
+/// What the relay reads from an agent on stdin (a hook payload can carry a whole written file);
+/// it forwards only what DevCorePilot uses, well under [`MAX_PAYLOAD`].
+const MAX_STDIN: u64 = 64 * 1024 * 1024;
+/// `tool_input` fields kept for the session view (what a permission request is about).
+const TOOL_INPUT_KEPT: &[&str] = &[
+    "command",
+    "file_path",
+    "notebook_path",
+    "path",
+    "url",
+    "query",
+    "pattern",
+    "description",
+];
+const TOOL_INPUT_MAX_CHARS: usize = 2_000;
+const TEXT_MAX_CHARS: usize = 200_000;
 /// Hook connections handled at the same time; extra ones are closed (agents send one short line).
 const MAX_CONNECTIONS: usize = 64;
 
@@ -136,7 +152,8 @@ pub fn run_relay(args: &[String]) -> i32 {
             Some(arg) => serde_json::from_str(arg).ok(),
             None => read_stdin().and_then(|b| serde_json::from_slice(&b).ok()),
         };
-    let Some(payload) = payload else { return 0 };
+    let Some(mut payload) = payload else { return 0 };
+    slim(&mut payload);
     let provider = std::env::var(ENV_PROVIDER).unwrap_or_default();
     let want_reply = matches!(provider.as_str(), "claude-code" | "codex")
         && payload.get("hook_event_name").and_then(|v| v.as_str()) == Some("Stop");
@@ -159,10 +176,37 @@ pub fn stop_output(provider: &str, text: &str) -> serde_json::Value {
     }
 }
 
+fn cut(s: &mut String, max: usize) {
+    if let Some((i, _)) = s.char_indices().nth(max) {
+        s.truncate(i);
+    }
+}
+
+/// Keeps only what DevCorePilot reads from a hook payload: tool results and file contents are
+/// dropped, long texts shortened, so a large edit never loses its event (server line limit) and
+/// less of the user's content travels to the manager.
+fn slim(p: &mut serde_json::Value) {
+    let Some(obj) = p.as_object_mut() else { return };
+    obj.remove("tool_response");
+    if let Some(input) = obj.get_mut("tool_input").and_then(|v| v.as_object_mut()) {
+        input.retain(|k, v| TOOL_INPUT_KEPT.contains(&k.as_str()) && v.is_string());
+        for v in input.values_mut() {
+            if let serde_json::Value::String(s) = v {
+                cut(s, TOOL_INPUT_MAX_CHARS);
+            }
+        }
+    }
+    for k in ["prompt", "last_assistant_message", "message"] {
+        if let Some(serde_json::Value::String(s)) = obj.get_mut(k) {
+            cut(s, TEXT_MAX_CHARS);
+        }
+    }
+}
+
 fn read_stdin() -> Option<Vec<u8>> {
     let mut buf = Vec::new();
     std::io::stdin()
-        .take(MAX_PAYLOAD)
+        .take(MAX_STDIN)
         .read_to_end(&mut buf)
         .ok()?;
     Some(buf)
@@ -322,6 +366,25 @@ fn shell_command(cmd: &str) -> std::process::Command {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn relay_forwards_only_what_is_used_from_tool_payloads() {
+        let mut p = serde_json::json!({
+            "hook_event_name": "PermissionRequest",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "a.txt", "content": "x".repeat(3_000_000), "n": 3},
+            "tool_response": {"big": "y".repeat(10)},
+            "prompt": "z".repeat(TEXT_MAX_CHARS + 5),
+        });
+        super::slim(&mut p);
+        assert_eq!(p["tool_input"], serde_json::json!({"file_path": "a.txt"}));
+        assert!(p.get("tool_response").is_none());
+        assert_eq!(
+            p["prompt"].as_str().unwrap().chars().count(),
+            TEXT_MAX_CHARS
+        );
+        assert!(serde_json::to_string(&p).unwrap().len() < MAX_PAYLOAD as usize);
+    }
+
     use super::*;
     use std::sync::mpsc;
 

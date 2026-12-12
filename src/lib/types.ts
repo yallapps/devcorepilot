@@ -68,6 +68,8 @@ export interface Session {
   color: SessionColor | null;
   /** Shell id of a terminal session (provider "shell"). */
   shell?: string | null;
+  /** Claude Code options chosen for this session. */
+  launchOptions?: LaunchOptions | null;
   /** Owned by this app instance with a live PTY. */
   live: boolean;
 }
@@ -82,6 +84,52 @@ export interface SessionGroup {
   sortOrder: number;
 }
 
+/** Claude Code configuration of a project (documented locations; MCP names and transport only). */
+export interface ClaudeConfigFile {
+  path: string;
+  bytes: number;
+}
+export interface ClaudeConfigItem {
+  name: string;
+  path: string;
+  description: string | null;
+}
+export interface ClaudeConfig {
+  memoryFiles: ClaudeConfigFile[];
+  commands: ClaudeConfigItem[];
+  skills: ClaudeConfigItem[];
+  agents: ClaudeConfigItem[];
+  mcpServers: { name: string; transport: string }[];
+  settingsFiles: ClaudeConfigFile[];
+  user: { commands: number; skills: number; agents: number; memoryFile: boolean };
+}
+
+/** One turn of a session's conversation. */
+export interface ConversationTurn {
+  prompt: string | null;
+  /** Tools the agent used ("Edit — src/a.rs"). */
+  tools: string[];
+  answer: string | null;
+  at: string | null;
+}
+
+export interface Conversation {
+  turns: ConversationTurn[];
+  /** "events": measured from documented events; "transcript": Claude's file, estimated. */
+  source: "events" | "transcript";
+  measured: boolean;
+  transcriptAvailable: boolean;
+  truncated: boolean;
+}
+
+/** Claude Code options chosen for one session (documented options), reused on resume. */
+export interface LaunchOptions {
+  model: string | null;
+  effort: string | null;
+  permissionMode: string | null;
+  addDirs: string[];
+}
+
 export interface SessionTemplate {
   id: string;
   name: string;
@@ -90,6 +138,7 @@ export interface SessionTemplate {
   sessionName: string | null;
   initialPrompt: string | null;
   groupId: string | null;
+  launch?: LaunchOptions | null;
 }
 
 export interface ScheduledPrompt {
@@ -156,6 +205,8 @@ export interface CreateSessionRequest {
   includeMemory?: boolean;
   /** Shell id for a terminal session (provider "shell"). */
   shell?: string;
+  /** Claude Code options (model, effort, permission mode, extra folders). */
+  launch?: LaunchOptions;
 }
 
 export interface AgentCapabilities {
@@ -441,10 +492,15 @@ export interface ExternalSession {
   pid: number | null;
   kind: string | null;
   status: string | null;
-  /** "documented" = CLI output; "best-effort" = read from the provider's files. */
-  confidence: "documented" | "best-effort";
+  /**
+   * "documented" = CLI output; "best-effort" = read from the provider's files; "process" = seen in
+   * the operating system's process list (running, status unknown).
+   */
+  confidence: "documented" | "best-effort" | "process";
   source: string;
   projectId: string | null;
+  /** Program that started it (Claude Sessions Manager, Windows Terminal, PowerShell…), from the process list. */
+  launcher: string | null;
 }
 
 export interface UsageReport {
