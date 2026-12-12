@@ -14,9 +14,9 @@
   with the session, so "Terminate" never ends another program (the Claude desktop app, your own terminal).
 - A prompt delivered at a turn end is never run twice: it is marked sent before it leaves and put back in the queue
   only if the agent did not get it. It is no longer given to a Codex helper thread sharing the session's hooks;
-  after Codex `/new`, queued prompts are sent by hand.
-- Two DevCorePilot windows no longer take the session host from each other in a loop; the window you act in takes it
-  back. A session reattached after a restart keeps its start time, so its running agent is still recognised and
+  after Codex `/new`, queued prompts are sent by hand. A turn end and "Send next" at the same moment send it once.
+- Two DevCorePilot windows no longer take the session host from each other in a loop: the window that lost it twice
+  leaves it to the other one (restart it to take the host back). A session reattached after a restart keeps its start time, so its running agent is still recognised and
   never started a second time, whatever its executable name.
 - A database error while starting a session no longer leaves it "already running" until the app restarts.
 - Removing a worktree on Windows forgets it properly: a worktree created again at the same place no longer proposes

@@ -564,12 +564,8 @@ fn a_second_drop_soon_after_keeps_sessions_and_reconnects_later() {
         !sink.notes.lock().contains(&NotificationKind::SessionFailed),
         "no failure notice"
     );
-    // The user acts in this window: it takes the host back.
-    mgr.write(&rec.id, b" ").unwrap();
-    assert_eq!(*reconnects.lock(), 2);
-    assert!(wait_until(5, || !second.is_connected()));
-    mgr.stop(&rec.id).unwrap();
-    assert!(wait_until(10, || !mgr.is_running(&rec.id)));
+    // The window holding the host ends the session.
+    second.kill(&rec.id).unwrap();
 }
 
 #[test]

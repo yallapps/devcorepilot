@@ -817,9 +817,8 @@ impl SessionManager {
 
     // ───────────── I/O ─────────────
 
-    pub fn write(self: &Arc<Self>, id: &str, data: &[u8]) -> AppResult<()> {
+    pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
         let run = self.get(id)?;
-        self.ensure_host();
         self.backend().write(id, data)?;
         // Without a documented event source, Enter is our only (estimated) signal of agent
         // activity. A terminal has no "working" state: it stays Running.
@@ -980,20 +979,9 @@ impl SessionManager {
     }
 
     /// Subscribe to output. The scrollback is replayed first, atomically with registration.
-    pub fn attach(self: &Arc<Self>, id: &str, f: OutputFn) -> AppResult<u64> {
+    pub fn attach(&self, id: &str, f: OutputFn) -> AppResult<u64> {
         self.get(id)?;
-        self.ensure_host();
         self.backend().attach(id, f)
-    }
-
-    /// The user acts in this window while another one holds the session host: take it back
-    /// (the window in use wins; the other one does not fight back, see [`Self::on_host_lost`]).
-    fn ensure_host(self: &Arc<Self>) {
-        if self.backend().connected() || self.reconnect_planned.load(Ordering::SeqCst) {
-            return;
-        }
-        *self.last_reconnect.lock() = None;
-        self.on_host_lost();
     }
 
     pub fn detach(&self, id: &str, sub: u64) {

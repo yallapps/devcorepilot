@@ -383,7 +383,7 @@ fn main() {
 }
 
 /// Answer the same terminal queries xterm.js answers in the real app.
-fn answer_like_xterm(m: &Arc<SessionManager>, id: &str, b: &[u8]) {
+fn answer_like_xterm(m: &SessionManager, id: &str, b: &[u8]) {
     let has = |pat: &[u8]| b.windows(pat.len()).any(|w| w == pat);
     if has(b"\x1b[6n") {
         let _ = m.write(id, b"\x1b[1;1R");
