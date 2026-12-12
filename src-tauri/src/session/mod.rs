@@ -110,6 +110,7 @@ pub struct CreateSessionRequest {
 
 /// Produces a replacement backend after the detached host connection was lost.
 pub type Reconnector = Box<dyn Fn() -> Option<Arc<dyn PtyBackend>> + Send + Sync>;
+pub type HostProbe = Box<dyn Fn() -> bool + Send + Sync>;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -136,6 +137,8 @@ pub struct SessionManager {
     reconnect_window: Mutex<Duration>,
     /// A reconnection is already planned for when the window has passed.
     reconnect_planned: AtomicBool,
+    /// Whether the session host process still runs (it may have been taken by another window).
+    host_probe: Mutex<Option<HostProbe>>,
     /// Reset time of the quota window already notified as over the ceiling.
     quota_alerted: Mutex<Option<i64>>,
     data_dir: PathBuf,
@@ -166,6 +169,7 @@ impl SessionManager {
             last_reconnect: Mutex::new(None),
             reconnect_window: Mutex::new(Duration::from_secs(30)),
             reconnect_planned: AtomicBool::new(false),
+            host_probe: Mutex::new(None),
             quota_alerted: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
@@ -211,6 +215,12 @@ impl SessionManager {
     /// or another DevCorePilot window took the connection).
     pub fn set_reconnector(&self, r: Reconnector) {
         *self.reconnector.lock() = Some(r);
+    }
+
+    /// How to tell a host that still runs (its connection was taken by another DevCorePilot
+    /// window) from one that is gone, without connecting to it.
+    pub fn set_host_probe(&self, p: HostProbe) {
+        *self.host_probe.lock() = Some(p);
     }
 
     #[cfg(test)]
@@ -1057,8 +1067,14 @@ impl SessionManager {
         let since = self.last_reconnect.lock().map(|t| t.elapsed());
         if let Some(since) = since.filter(|s| *s < window) {
             // Too soon to take the host back. The connection is gone, so which sessions still
-            // run is unknown: they are left as they are (not recorded as ended) and the
-            // reconnection is tried once the window has passed.
+            // run is unknown: they are left as they are (not recorded as ended).
+            let host_runs = self.host_probe.lock().as_ref().is_some_and(|p| p());
+            if host_runs {
+                // Another window took it twice: it keeps it, this one does not fight back.
+                log::warn!("session host taken by another DevCorePilot window; not taking it back");
+                return;
+            }
+            // The host itself went away (crash, update): try again once the window has passed.
             log::warn!("session host connection lost again; reconnecting later");
             if !self.reconnect_planned.swap(true, Ordering::SeqCst) {
                 let me = Arc::downgrade(self);

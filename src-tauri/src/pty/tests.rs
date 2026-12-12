@@ -511,6 +511,11 @@ fn a_second_drop_soon_after_keeps_sessions_and_reconnects_later() {
         dir.path().into(),
     );
     mgr.set_reconnect_window(Duration::from_secs(3));
+    // The host process keeps running: a loss means another window took it.
+    let host_pid = ep.pid;
+    mgr.set_host_probe(Box::new(move || {
+        crate::session::process::is_alive(host_pid)
+    }));
     let reconnects = Arc::new(Mutex::new(0));
     let (r2, ep2) = (reconnects.clone(), ep.clone());
     mgr.set_reconnector(Box::new(move || {
@@ -548,9 +553,10 @@ fn a_second_drop_soon_after_keeps_sessions_and_reconnects_later() {
     assert!(mgr.is_running(&rec.id), "kept while the state is unknown");
     let r = db.with(|c| repo::session_get(c, &rec.id)).unwrap();
     assert!(r.ended_at.is_none(), "not recorded as lost: {r:?}");
-    // Once the window has passed, the UI reconnects and finds the session alive.
-    assert!(wait_until(10, || *reconnects.lock() == 2));
-    assert!(wait_until(5, || !second.is_connected()));
+    // Taken twice by another window: this one does not take it back, even later (no fight).
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(*reconnects.lock(), 1);
+    assert!(second.is_connected(), "the other window keeps the host");
     assert!(mgr.is_running(&rec.id));
     let r = db.with(|c| repo::session_get(c, &rec.id)).unwrap();
     assert!(r.ended_at.is_none(), "still not lost: {r:?}");
@@ -558,8 +564,8 @@ fn a_second_drop_soon_after_keeps_sessions_and_reconnects_later() {
         !sink.notes.lock().contains(&NotificationKind::SessionFailed),
         "no failure notice"
     );
-    mgr.stop(&rec.id).unwrap();
-    assert!(wait_until(10, || !mgr.is_running(&rec.id)));
+    // The window holding the host ends the session.
+    second.kill(&rec.id).unwrap();
 }
 
 #[test]
