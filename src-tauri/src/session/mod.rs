@@ -729,7 +729,20 @@ impl SessionManager {
             self.spawn_codex_id_discovery(rec.id.clone(), PathBuf::from(&rec.cwd));
         }
         self.emit(&rec.id);
-        self.db.with(|c| repo::session_get(c, &rec.id))
+        // Started: an unreadable record must not turn into a launch failure either.
+        Ok(self
+            .db
+            .with(|c| repo::session_get(c, &rec.id))
+            .unwrap_or_else(|e| {
+                log::warn!("session started but its record could not be read: {e}");
+                SessionRecord {
+                    pid: pid.map(i64::from),
+                    status: "starting".into(),
+                    status_confidence: "measured".into(),
+                    ended_at: None,
+                    ..rec.clone()
+                }
+            }))
     }
 
     fn spawn_codex_id_discovery(self: &Arc<Self>, id: String, cwd: PathBuf) {

@@ -479,6 +479,32 @@ fn a_database_error_at_launch_does_not_leave_the_session_running() {
 }
 
 #[test]
+fn a_database_error_after_the_process_started_is_not_a_launch_failure() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    // Recording the PID fails once the process runs.
+    mgr.db
+        .with(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER no_pid BEFORE UPDATE OF pid ON sessions
+                 WHEN NEW.pid IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let rec = mgr.create(req(dir.path())).unwrap();
+    assert!(mgr.is_running(&rec.id));
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert!(r.ended_at.is_none(), "not recorded as failed: {r:?}");
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+}
+
+#[test]
 fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"
