@@ -226,9 +226,9 @@ pub async fn open_in_editor(
             |r| r.get(0),
         )?;
         Ok(in_sessions
-            || projects
-                .iter()
-                .any(|p| crate::discovery::same_path(&p.path, &path)))
+            || projects.iter().any(|p| {
+                crate::discovery::same_path(&p.path, &path) || inside_folder(&p.path, &path)
+            }))
     })?;
     if !known {
         return Err(AppError::Validation(
@@ -236,6 +236,14 @@ pub async fn open_in_editor(
         ));
     }
     blocking(move || organize::open_in_editor(&editor, &path)).await
+}
+
+/// An existing file or folder inside `folder`, links and `..` resolved (a project's own files).
+fn inside_folder(folder: &str, path: &str) -> bool {
+    match (std::fs::canonicalize(folder), std::fs::canonicalize(path)) {
+        (Ok(f), Ok(p)) => p != f && p.starts_with(&f),
+        _ => false,
+    }
 }
 
 #[derive(Serialize)]

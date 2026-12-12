@@ -1,5 +1,6 @@
 //! DevCorePilot — The Ultimate AI Coding Workspace (YallApps).
 
+pub mod claude_config;
 pub mod codex_hooks;
 pub mod commands;
 pub mod commands_discovery;
@@ -291,6 +292,7 @@ pub fn run() {
             commands::session_archive,
             commands::session_delete,
             commands::session_events,
+            commands::project_claude_config,
             commands::session_submit_prompt,
             commands::terminal_attach,
             commands::terminal_detach,

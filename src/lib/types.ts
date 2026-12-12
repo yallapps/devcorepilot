@@ -82,6 +82,26 @@ export interface SessionGroup {
   sortOrder: number;
 }
 
+/** Claude Code configuration of a project (documented locations; MCP names and transport only). */
+export interface ClaudeConfigFile {
+  path: string;
+  bytes: number;
+}
+export interface ClaudeConfigItem {
+  name: string;
+  path: string;
+  description: string | null;
+}
+export interface ClaudeConfig {
+  memoryFiles: ClaudeConfigFile[];
+  commands: ClaudeConfigItem[];
+  skills: ClaudeConfigItem[];
+  agents: ClaudeConfigItem[];
+  mcpServers: { name: string; transport: string }[];
+  settingsFiles: ClaudeConfigFile[];
+  user: { commands: number; skills: number; agents: number; memoryFile: boolean };
+}
+
 export interface SessionTemplate {
   id: string;
   name: string;

@@ -483,6 +483,26 @@ pub async fn session_delete(state: State<'_, Arc<AppState>>, id: String) -> AppR
     Ok(())
 }
 
+/// Claude Code configuration of a project (documented locations, read only, no secret values).
+#[tauri::command]
+pub async fn project_claude_config(
+    state: State<'_, Arc<AppState>>,
+    id: String,
+) -> AppResult<crate::claude_config::ClaudeConfig> {
+    check_id(&id)?;
+    let project = state.db.with(|c| repo::project_get(c, &id))?;
+    blocking(move || {
+        let user = std::env::var_os("CLAUDE_CONFIG_DIR")
+            .map(PathBuf::from)
+            .or_else(|| providers::home_dir().map(|h| h.join(".claude")));
+        Ok(crate::claude_config::read(
+            Path::new(&project.path),
+            user.as_deref(),
+        ))
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn session_events(
     state: State<'_, Arc<AppState>>,

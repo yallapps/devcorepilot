@@ -41,6 +41,7 @@ import type {
   QuotaView,
   UsageReport,
   UsageSummary,
+  ClaudeConfig,
 } from "./types";
 
 export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -89,6 +90,7 @@ export const api = {
   sessionArchive: (id: string, archived: boolean) => call<void>("session_archive", { id, archived }),
   sessionDelete: (id: string) => call<void>("session_delete", { id }),
   sessionEvents: (id?: string, limit?: number) => call<SessionEvent[]>("session_events", { id, limit }),
+  projectClaudeConfig: (id: string) => call<ClaudeConfig>("project_claude_config", { id }),
   sessionSubmitPrompt: (id: string, text: string) => call<void>("session_submit_prompt", { id, text }),
 
   // terminal

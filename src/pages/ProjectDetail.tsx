@@ -11,9 +11,10 @@ import type { Commit, GitOverview, MemoryEntry, MemoryKind, Project } from "../l
 import { cn, relativeTime, samePath } from "../lib/utils";
 import { useApp } from "../stores/app";
 import { SessionList } from "./Sessions";
+import { ClaudeConfigTab } from "../components/ClaudeConfigTab";
 import { hasConflict, refreshOverlaps, useOverlaps } from "../lib/overlaps";
 
-type Tab = "sessions" | "git" | "worktrees" | "memory" | "settings";
+type Tab = "sessions" | "git" | "worktrees" | "claude" | "memory" | "settings";
 
 function GitTab({ project }: { project: Project }) {
   const t = useT();
@@ -383,6 +384,7 @@ export function ProjectDetail({ id }: { id: string }) {
     { id: "sessions", label: t("pages.project.tabSessions") },
     { id: "git", label: t("pages.project.tabGit") },
     { id: "worktrees", label: t("pages.project.tabWorktrees") },
+    { id: "claude", label: "Claude" },
     { id: "memory", label: t("pages.project.tabMemory") },
     { id: "settings", label: t("pages.project.tabSettings") },
   ];
@@ -417,6 +419,7 @@ export function ProjectDetail({ id }: { id: string }) {
           <div className="px-8 py-6">
             {tab === "git" && <GitTab project={project} />}
             {tab === "worktrees" && <WorktreesTab project={project} />}
+            {tab === "claude" && <ClaudeConfigTab project={project} />}
             {tab === "memory" && <MemoryTab project={project} />}
             {tab === "settings" && <SettingsTab project={project} />}
           </div>
