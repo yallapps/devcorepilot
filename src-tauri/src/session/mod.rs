@@ -682,14 +682,19 @@ impl SessionManager {
             LaunchMode::Resume(_) => "resumed",
             LaunchMode::Fork(_) => "forked",
         };
-        self.db.with(|c| {
+        let started = self.db.with(|c| {
             repo::session_mark_started(c, &rec.id, None)?;
             repo::session_set_status(c, &rec.id, "starting", "measured", None)?;
             if let Some(psid) = &spec.provider_session_id {
                 repo::session_set_provider_id(c, &rec.id, psid)?;
             }
             Ok(())
-        })?;
+        });
+        if let Err(e) = started {
+            // Nothing was started: the session must not stay registered as running.
+            self.running.lock().remove(&rec.id);
+            return Err(e);
+        }
         let pid = match self.backend().spawn(&rec.id, spawn_spec) {
             Ok(pid) => pid,
             Err(e) => {
@@ -697,7 +702,9 @@ impl SessionManager {
                 return Err(e);
             }
         };
-        self.db.with(|c| {
+        // The process runs and is tracked from here: a failed write is logged, not returned
+        // (an error would report a launch failure for a session that is running).
+        let recorded = self.db.with(|c| {
             repo::session_set_pid(c, &rec.id, pid)?;
             repo::event_insert(
                 c,
@@ -713,7 +720,10 @@ impl SessionManager {
                     }
                 )),
             )
-        })?;
+        });
+        if let Err(e) = recorded {
+            log::warn!("session started but its launch could not be recorded: {e}");
+        }
         // Codex cannot pre-assign ids: discover it (notify thread-id or observed rollout file).
         if provider == ProviderId::Codex && spec.provider_session_id.is_none() {
             self.spawn_codex_id_discovery(rec.id.clone(), PathBuf::from(&rec.cwd));

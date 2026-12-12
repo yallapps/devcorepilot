@@ -458,6 +458,27 @@ fn scheduled_prompts_are_queued_and_never_typed() {
 }
 
 #[test]
+fn a_database_error_at_launch_does_not_leave_the_session_running() {
+    let (mgr, _sink, dir) = setup("exit 0");
+    mgr.db
+        .with(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER no_start BEFORE UPDATE OF status ON sessions
+                 WHEN NEW.status = 'starting' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(mgr.create(req(dir.path())).is_err());
+    let id: String = mgr
+        .db
+        .with(|c| Ok(c.query_row("SELECT id FROM sessions", [], |r| r.get(0))?))
+        .unwrap();
+    // Not "already running" until a restart: it can be deleted or started again.
+    assert!(!mgr.is_running(&id), "not registered as running");
+}
+
+#[test]
 fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"
