@@ -22,6 +22,8 @@
 - **Project › Claude**: the project's `CLAUDE.md`, commands, skills, subagents, MCP servers of `.mcp.json` (names and
   transport only, never their keys) and settings files, each one click from the editor.
 - **Interrupt** button on a working agent (sends Escape, the agents' documented interrupt key, only on that click).
+- **Benchmarks** (docs/BENCHMARKS.md): 0.5.0 is usable 0.75 s after launch and uses about 208 MB idle on the
+  reference machine.
 
 ### Fixed
 - After a compaction Claude reports `SessionStart` with `source: "compact"`, possibly in the middle of a turn: it no
