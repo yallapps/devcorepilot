@@ -814,8 +814,9 @@ impl SessionManager {
 
     // ───────────── I/O ─────────────
 
-    pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
+    pub fn write(self: &Arc<Self>, id: &str, data: &[u8]) -> AppResult<()> {
         let run = self.get(id)?;
+        self.ensure_host();
         self.backend().write(id, data)?;
         // Without a documented event source, Enter is our only (estimated) signal of agent
         // activity. A terminal has no "working" state: it stays Running.
@@ -967,9 +968,20 @@ impl SessionManager {
     }
 
     /// Subscribe to output. The scrollback is replayed first, atomically with registration.
-    pub fn attach(&self, id: &str, f: OutputFn) -> AppResult<u64> {
+    pub fn attach(self: &Arc<Self>, id: &str, f: OutputFn) -> AppResult<u64> {
         self.get(id)?;
+        self.ensure_host();
         self.backend().attach(id, f)
+    }
+
+    /// The user acts in this window while another one holds the session host: take it back
+    /// (the window in use wins; the other one does not fight back, see [`Self::on_host_lost`]).
+    fn ensure_host(self: &Arc<Self>) {
+        if self.backend().connected() || self.reconnect_planned.load(Ordering::SeqCst) {
+            return;
+        }
+        *self.last_reconnect.lock() = None;
+        self.on_host_lost();
     }
 
     pub fn detach(&self, id: &str, sub: u64) {
@@ -1079,8 +1091,18 @@ impl SessionManager {
             self.install(b.clone());
             self.sink.backend_changed();
             // The new connection may already be gone (taken again meanwhile): its own loss is
-            // handled when reported; sessions are not recorded as lost from an unknown list.
-            let Some(live) = b.live_checked() else {
+            // handled when reported. A healthy connection that did not answer is asked again.
+            // Sessions are never recorded as lost from an unknown list.
+            let mut live = b.live_checked();
+            for _ in 0..3 {
+                if live.is_some() || !b.connected() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                live = b.live_checked();
+            }
+            let Some(live) = live else {
+                log::warn!("session host list unavailable; sessions left as they are");
                 return;
             };
             live.into_iter().map(|l| l.id).collect()

@@ -121,6 +121,10 @@ pub trait PtyBackend: Send + Sync {
     fn live_checked(&self) -> Option<Vec<LiveSession>> {
         Some(self.live())
     }
+    /// Whether the backend can still be used (a host connection can be lost or taken).
+    fn connected(&self) -> bool {
+        true
+    }
 }
 
 /// Session ids are UUIDs; anything else is refused before it can reach a file path.

@@ -410,6 +410,10 @@ impl PtyBackend for RemoteBackend {
         self.live_checked().unwrap_or_default()
     }
 
+    fn connected(&self) -> bool {
+        self.is_connected()
+    }
+
     fn live_checked(&self) -> Option<Vec<LiveSession>> {
         self.request(Op::List)
             .ok()
