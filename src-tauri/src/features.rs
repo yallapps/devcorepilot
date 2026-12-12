@@ -250,15 +250,20 @@ pub fn queue_add_auto(c: &Connection, session_id: &str, body: &str) -> AppResult
 
 /// Next pending prompt that may be delivered at turn end: every pending prompt when the
 /// session's turn-end delivery is on (`all`), otherwise only prompts flagged `auto_deliver`.
+/// Next prompt to deliver at a turn end, leaving out `skip` (already delivered, not yet
+/// recorded as sent).
 pub fn queue_next_for_turn_end(
     c: &Connection,
     session_id: &str,
     all: bool,
+    skip: &[String],
 ) -> AppResult<Option<QueueItem>> {
+    let skip = serde_json::to_string(skip).unwrap_or_else(|_| "[]".into());
     Ok(c.query_row(
         "SELECT * FROM prompt_queue_items WHERE session_id = ?1 AND status = 'pending'
-         AND (?2 = 1 OR auto_deliver = 1) ORDER BY position, created_at LIMIT 1",
-        params![session_id, all as i64],
+         AND (?2 = 1 OR auto_deliver = 1) AND id NOT IN (SELECT value FROM json_each(?3))
+         ORDER BY position, created_at LIMIT 1",
+        params![session_id, all as i64, skip],
         queue_row,
     )
     .optional()?)

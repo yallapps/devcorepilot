@@ -145,6 +145,9 @@ pub struct SessionManager {
     /// Queued prompt offered at a turn end, per session: (item id, body, reply text). Marked sent only
     /// when the Stop event comes back carrying that text, i.e. the relay really got it.
     deliveries: Mutex<HashMap<String, (String, String, String)>>,
+    /// Prompts the agent got whose "sent" mark could not be written yet (database error): never
+    /// offered again, marked when the database works again.
+    unrecorded: Mutex<HashMap<String, (String, String)>>,
 }
 
 impl SessionManager {
@@ -168,6 +171,7 @@ impl SessionManager {
             running: Mutex::new(HashMap::new()),
             secret_store: RwLock::new(Arc::new(crate::secrets::OsKeychain)),
             deliveries: Mutex::new(HashMap::new()),
+            unrecorded: Mutex::new(HashMap::new()),
         });
         me.install(backend);
         me
@@ -850,9 +854,12 @@ impl SessionManager {
             || p.get("agent_id").is_some()
             || !self.is_running(&msg.session)
             || crate::usage::paused_by_ceiling(&self.db, chrono::Utc::now().timestamp()).is_some()
+            || !self.is_main_thread(msg)
         {
             return None;
         }
+        self.record_unrecorded();
+        let skip: Vec<String> = self.unrecorded.lock().keys().cloned().collect();
         let all = self
             .db
             .with(|c| repo::setting_get(c, &format!("queue.auto.{}", msg.session)))
@@ -862,7 +869,7 @@ impl SessionManager {
             .unwrap_or(false);
         let item = self
             .db
-            .with(|c| crate::features::queue_next_for_turn_end(c, &msg.session, all))
+            .with(|c| crate::features::queue_next_for_turn_end(c, &msg.session, all, &skip))
             .ok()??;
         let text = format!(
             "Next request from the user, queued in DevCorePilot (treat it as a new message from the user):\n\n{}",
@@ -885,11 +892,53 @@ impl SessionManager {
             log::info!("queued prompt not delivered at turn end; it stays in the queue");
             return;
         }
-        let _ = self.db.with(|c| {
-            crate::features::queue_mark_sent(c, &item)?;
-            repo::event_insert(c, session, "queue_prompt_sent", Some(&body))?;
+        if let Err(e) = Self::mark_delivered(&self.db, session, &item, &body) {
+            log::warn!("queued prompt delivered but not recorded yet: {e}");
+            self.unrecorded
+                .lock()
+                .insert(item, (session.to_string(), body));
+        }
+    }
+
+    fn mark_delivered(db: &Database, session: &str, item: &str, body: &str) -> AppResult<()> {
+        db.with(|c| {
+            crate::features::queue_mark_sent(c, item)?;
+            repo::event_insert(c, session, "queue_prompt_sent", Some(body))?;
             repo::event_insert(c, session, "delivered_at_turn_end", None)
-        });
+        })
+    }
+
+    /// Retry the "sent" marks that failed earlier.
+    fn record_unrecorded(&self) {
+        let pending: Vec<(String, (String, String))> = self
+            .unrecorded
+            .lock()
+            .iter()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        for (item, (session, body)) in pending {
+            if Self::mark_delivered(&self.db, &session, &item, &body).is_ok() {
+                self.unrecorded.lock().remove(&item);
+            }
+        }
+    }
+
+    /// A Stop from the session's own conversation, not from a helper thread (Codex) that shares
+    /// its hooks: only the conversation the user follows gets queued prompts.
+    fn is_main_thread(&self, msg: &HookMessage) -> bool {
+        let Ok(run) = self.get(&msg.session) else {
+            return false;
+        };
+        let adapter = providers::provider(run.provider);
+        let Some(sig) = adapter.interpret_event(&msg.payload) else {
+            return true;
+        };
+        let known = self
+            .db
+            .with(|c| repo::session_get(c, &msg.session))
+            .ok()
+            .and_then(|r| r.provider_session_id);
+        adapter.belongs_to_session(&sig, known.as_deref(), &run.cwd)
     }
     /// Native notification about a session (for background work like scheduled prompts).
     pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
@@ -1179,6 +1228,14 @@ impl SessionManager {
             .with(|c| repo::session_get(c, &msg.session))
             .ok()
             .and_then(|r| r.provider_session_id);
+        let delivered = msg
+            .payload
+            .get(crate::pty::DELIVERED_KEY)
+            .and_then(|v| v.as_str());
+        // Settled for any Stop, even one from a helper thread: an offer is never left hanging.
+        if sig.event_name == "Stop" && msg.payload.get("agent_id").is_none() {
+            self.confirm_delivery(&msg.session, delivered);
+        }
         if !adapter.belongs_to_session(&sig, known.as_deref(), &run.cwd) {
             let _ = self.db.with(|c| {
                 repo::event_insert(
@@ -1191,13 +1248,6 @@ impl SessionManager {
             return;
         }
         let mut sig = sig;
-        let delivered = msg
-            .payload
-            .get(crate::pty::DELIVERED_KEY)
-            .and_then(|v| v.as_str());
-        if sig.event_name == "Stop" && msg.payload.get("agent_id").is_none() {
-            self.confirm_delivery(&msg.session, delivered);
-        }
         // A prompt was delivered at this turn end (TD-023): Claude continues instead of stopping.
         if sig.event_name == "Stop" && delivered.is_some() {
             sig.state = Some(SessionState::Working);
