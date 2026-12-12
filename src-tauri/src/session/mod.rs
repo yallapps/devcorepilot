@@ -285,7 +285,7 @@ impl SessionManager {
             );
             let _ = self.db.with(|c| {
                 if rec.ended_at.is_some() || rec.pid.map(|p| p as u32) != live.pid {
-                    repo::session_mark_started(c, &rec.id, live.pid)?;
+                    repo::session_reattach(c, &rec.id, live.pid)?;
                 }
                 repo::event_insert(c, &rec.id, "reattached", Some("session host"))
             });
@@ -521,7 +521,7 @@ impl SessionManager {
         let rec = self.db.with(|c| repo::session_get(c, id))?;
         // A reused PID (another program after a reboot) does not block the resume.
         if let Some(pid) = rec.pid
-            && process::is_session_process(pid as u32, rec.started_at.as_deref())
+            && process::may_still_run_session(pid as u32, rec.started_at.as_deref())
         {
             return Err(AppError::Conflict(format!(
                 "an orphaned process (PID {pid}) may still own this session; terminate it first"
@@ -1475,7 +1475,7 @@ impl SessionManager {
             }
             let alive = s
                 .pid
-                .is_some_and(|p| process::is_session_process(p as u32, s.started_at.as_deref()));
+                .is_some_and(|p| process::may_still_run_session(p as u32, s.started_at.as_deref()));
             self.db.with(|c| {
                 if alive {
                     orphans += 1;

@@ -63,6 +63,17 @@ fn agent_like_name(name: &str) -> bool {
 /// by the user's own terminal, belongs to a process started later: it is never taken (or
 /// terminated) as the session's. Without a recorded start, the name alone decides.
 pub fn is_session_process(pid: u32, started_at: Option<&str>) -> bool {
+    session_process(pid, started_at, true)
+}
+
+/// Like [`is_session_process`] without the name list: enough to refuse starting the session a
+/// second time (an agent set in Settings › Agents can have any executable name), never used to
+/// terminate anything.
+pub fn may_still_run_session(pid: u32, started_at: Option<&str>) -> bool {
+    session_process(pid, started_at, false)
+}
+
+fn session_process(pid: u32, started_at: Option<&str>, check_name: bool) -> bool {
     let mut sys = System::new();
     let p = Pid::from_u32(pid);
     sys.refresh_processes_specifics(
@@ -73,7 +84,7 @@ pub fn is_session_process(pid: u32, started_at: Option<&str>) -> bool {
     let Some(proc_) = sys.process(p) else {
         return false;
     };
-    if !agent_like_name(&proc_.name().to_string_lossy()) {
+    if check_name && !agent_like_name(&proc_.name().to_string_lossy()) {
         return false;
     }
     let Some(at) = started_at
@@ -176,6 +187,13 @@ mod tests {
             Some(&at(chrono::Duration::zero()))
         ));
         assert!(is_session_process(child.id(), None));
+        // Any name blocks a second start, as long as the start time matches.
+        let me = std::process::id();
+        assert!(
+            !is_session_process(me, None),
+            "a test binary is not an agent"
+        );
+        assert!(may_still_run_session(me, None));
         assert!(!is_session_process(
             child.id(),
             Some(&at(chrono::Duration::hours(-2)))

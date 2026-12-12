@@ -509,6 +509,17 @@ pub fn provider_config_set(c: &Connection, cfg: &ProviderConfig) -> AppResult<()
 }
 
 /// Record the PID of a just-started process, unless it already ended meanwhile.
+/// A session the host still runs, found again: live again with the host's PID, its start time
+/// kept (it identifies the process, see `process::is_session_process`).
+pub fn session_reattach(c: &Connection, id: &str, pid: Option<u32>) -> AppResult<()> {
+    c.execute(
+        "UPDATE sessions SET pid = ?2, ended_at = NULL, exit_code = NULL,
+         started_at = COALESCE(started_at, ?3), last_activity_at = ?3 WHERE id = ?1",
+        params![id, pid.map(i64::from), now()],
+    )?;
+    Ok(())
+}
+
 pub fn session_set_pid(c: &Connection, id: &str, pid: Option<u32>) -> AppResult<()> {
     c.execute(
         "UPDATE sessions SET pid = ?2 WHERE id = ?1 AND ended_at IS NULL",
@@ -542,6 +553,25 @@ pub fn worktree_forget(c: &Connection, project_id: &str, path: &str) -> AppResul
 mod tests {
     use super::*;
     use crate::db::Database;
+
+    #[test]
+    fn reattaching_keeps_the_start_time() {
+        let db = Database::open_in_memory().unwrap();
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO sessions (id, provider, cwd, name, status, status_confidence, created_at, started_at, ended_at, pid)
+                 VALUES ('s1', 'codex', '/x', 'n', 'stopped', 'measured', '2026-01-01T00:00:00.000Z',
+                         '2026-01-01T00:00:00.000Z', '2026-01-01T01:00:00.000Z', 1)",
+                [],
+            )?;
+            session_reattach(c, "s1", Some(42))?;
+            let r = session_get(c, "s1")?;
+            assert_eq!(r.started_at.as_deref(), Some("2026-01-01T00:00:00.000Z"));
+            assert_eq!((r.pid, r.ended_at), (Some(42), None));
+            Ok(())
+        })
+        .unwrap();
+    }
 
     #[test]
     fn a_worktree_is_forgotten_whatever_the_path_spelling() {

@@ -537,9 +537,20 @@ fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
     assert!(err.contains("orphaned process"), "{err}");
     let _ = agent.kill();
     let _ = agent.wait();
-    // The recorded PID now belongs to an unrelated program (this test binary).
+    // The recorded PID now belongs to a program started long after the session (after a
+    // reboot): this test binary, for a session started the day before.
     mgr.db
-        .with(|c| repo::session_mark_started(c, &rec.id, Some(std::process::id())))
+        .with(|c| {
+            repo::session_mark_started(c, &rec.id, Some(std::process::id()))?;
+            c.execute(
+                "UPDATE sessions SET started_at = ?2 WHERE id = ?1",
+                rusqlite::params![
+                    rec.id,
+                    (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339()
+                ],
+            )?;
+            Ok(())
+        })
         .unwrap();
     let resumed = mgr.resume(&rec.id, None, None).unwrap();
     assert!(mgr.is_running(&resumed.id));
