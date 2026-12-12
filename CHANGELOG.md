@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Discarding, staging or unstaging a file whose name holds `*`, `?`, `[` or a leading `:` no longer affects other
+  files (names were read by git as patterns).
+- A prompt queued for the end of a turn is marked sent only once the agent got it; when the reply could not reach the
+  agent in time it stays in the queue instead of disappearing.
+- Losing the session host connection twice within 30 s no longer records the running sessions as failed: they are
+  kept and the connection is taken back once the window has passed.
+- A still-running OpenCode, Gemini CLI or terminal session is recognised after a restart (it could be started twice),
+  and a process ID reused by an unrelated program no longer blocks a resume.
+- A database error while starting a session no longer leaves it "already running" until the app restarts.
+- Removing a worktree on Windows forgets it properly: a worktree created again at the same place no longer proposes
+  the old base branch for its merge.
+- An agent whose launcher is a `.cmd` script in a folder with a space starts correctly with a session name or a
+  prompt holding spaces.
+
 ## 0.6.0 — 2026-12-12 (preview, Windows and Linux)
 
 ### Added
