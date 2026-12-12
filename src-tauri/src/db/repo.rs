@@ -517,10 +517,61 @@ pub fn session_set_pid(c: &Connection, id: &str, pid: Option<u32>) -> AppResult<
     Ok(())
 }
 
+/// Forgets the recorded worktree at `path` of a project, however the path is spelled (`\` or
+/// `/`, letter case on Windows): git and the interface print it differently from how it was saved.
+pub fn worktree_forget(c: &Connection, project_id: &str, path: &str) -> AppResult<()> {
+    let ids: Vec<String> = {
+        let mut q = c.prepare("SELECT id, path FROM git_worktrees WHERE project_id = ?1")?;
+        q.query_map([project_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?
+        .filter_map(Result::ok)
+        .filter(|(_, p)| crate::git::same_location(p, path))
+        .map(|(id, _)| id)
+        .collect()
+    };
+    for id in ids {
+        c.execute("DELETE FROM git_worktrees WHERE id = ?1", [&id])?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::db::Database;
+
+    #[test]
+    fn a_worktree_is_forgotten_whatever_the_path_spelling() {
+        let db = Database::open_in_memory().unwrap();
+        db.with(|c| {
+            let p = project_insert(c, "Demo", "C:/x/demo")?;
+            let saved = if cfg!(windows) {
+                r"C:\x\demo.worktrees\feat"
+            } else {
+                "/x/demo.worktrees/feat"
+            };
+            let asked = if cfg!(windows) {
+                "c:/x/demo.worktrees/feat/"
+            } else {
+                "/x/demo.worktrees/feat/"
+            };
+            c.execute(
+                "INSERT INTO git_worktrees (id, project_id, path, branch, created_at, base_branch)
+                 VALUES ('w1', ?1, ?2, 'feat', 0, 'develop')",
+                rusqlite::params![p.id, saved],
+            )?;
+            worktree_forget(c, &p.id, "/somewhere/else")?;
+            let n = |c: &Connection| -> AppResult<i64> {
+                Ok(c.query_row("SELECT COUNT(*) FROM git_worktrees", [], |r| r.get(0))?)
+            };
+            assert_eq!(n(c)?, 1, "another path is kept");
+            worktree_forget(c, &p.id, asked)?;
+            assert_eq!(n(c)?, 0);
+            Ok(())
+        })
+        .unwrap();
+    }
 
     #[test]
     fn project_crud_and_unique_path() {
