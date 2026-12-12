@@ -458,6 +458,48 @@ fn scheduled_prompts_are_queued_and_never_typed() {
 }
 
 #[test]
+fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    mgr.db
+        .with(|c| repo::session_set_provider_id(c, &rec.id, "thread-pid"))
+        .unwrap();
+    // A process of the same kind still alive: the session may still be running there.
+    #[cfg(windows)]
+    let mut agent = std::process::Command::new("cmd")
+        .args(["/c", "ping -n 30 127.0.0.1 >NUL"])
+        .spawn()
+        .unwrap();
+    #[cfg(not(windows))]
+    let mut agent = std::process::Command::new("sh")
+        .args(["-c", "sleep 30"])
+        .spawn()
+        .unwrap();
+    mgr.db
+        .with(|c| repo::session_mark_started(c, &rec.id, Some(agent.id())))
+        .unwrap();
+    let err = mgr.resume(&rec.id, None, None).unwrap_err().to_string();
+    assert!(err.contains("orphaned process"), "{err}");
+    let _ = agent.kill();
+    let _ = agent.wait();
+    // The recorded PID now belongs to an unrelated program (this test binary).
+    mgr.db
+        .with(|c| repo::session_mark_started(c, &rec.id, Some(std::process::id())))
+        .unwrap();
+    let resumed = mgr.resume(&rec.id, None, None).unwrap();
+    assert!(mgr.is_running(&resumed.id));
+    mgr.stop_all();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+}
+
+#[test]
 fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"

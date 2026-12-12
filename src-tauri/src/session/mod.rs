@@ -509,8 +509,10 @@ impl SessionManager {
             return Err(AppError::Conflict("session is already running".into()));
         }
         let rec = self.db.with(|c| repo::session_get(c, id))?;
+        // A reused PID (another program after a reboot) does not block the resume.
         if let Some(pid) = rec.pid
             && process::is_alive(pid as u32)
+            && process::looks_like_agent(pid as u32)
         {
             return Err(AppError::Conflict(format!(
                 "an orphaned process (PID {pid}) may still own this session; terminate it first"

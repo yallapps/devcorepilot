@@ -29,13 +29,28 @@ pub fn looks_like_agent(pid: u32) -> bool {
         ProcessRefreshKind::nothing(),
     );
     sys.process(p)
-        .map(|proc_| {
-            let n = proc_.name().to_string_lossy().to_lowercase();
-            ["claude", "codex", "node", "cmd", "bun"]
-                .iter()
-                .any(|k| n.contains(k))
-        })
+        .map(|proc_| agent_like_name(&proc_.name().to_string_lossy()))
         .unwrap_or(false)
+}
+
+/// Executable names DevCorePilot starts as a session: every provider's agent (or the runtime
+/// it runs on) and the plain terminals. Shells are matched exactly (`sh` must not match `ssh`).
+fn agent_like_name(name: &str) -> bool {
+    let n = name.to_lowercase();
+    let stem = n.strip_suffix(".exe").unwrap_or(&n);
+    const AGENTS: &[&str] = &["claude", "codex", "opencode", "gemini", "node", "bun"];
+    const SHELLS: &[&str] = &[
+        "cmd",
+        "powershell",
+        "pwsh",
+        "wsl",
+        "bash",
+        "zsh",
+        "fish",
+        "sh",
+        "dash",
+    ];
+    AGENTS.iter().any(|k| stem.contains(k)) || SHELLS.contains(&stem)
 }
 
 /// Kill `pid` and all its descendants (children first).
@@ -63,6 +78,37 @@ pub fn kill_tree(pid: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_provider_and_shell_is_recognised() {
+        for n in [
+            "claude.exe",
+            "codex",
+            "opencode.exe",
+            "gemini",
+            "node.exe",
+            "bun",
+            "cmd.exe",
+            "powershell.exe",
+            "pwsh",
+            "wsl.exe",
+            "bash",
+            "zsh",
+            "fish",
+            "sh",
+        ] {
+            assert!(agent_like_name(n), "{n}");
+        }
+        for n in [
+            "svchost.exe",
+            "ssh.exe",
+            "explorer.exe",
+            "chrome",
+            "shellhost.exe",
+        ] {
+            assert!(!agent_like_name(n), "{n}");
+        }
+    }
 
     #[test]
     fn current_process_is_alive() {
