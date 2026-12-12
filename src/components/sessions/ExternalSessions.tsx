@@ -8,6 +8,7 @@ import { useApp } from "../../stores/app";
 import { externalLabel, useExternal } from "../../lib/external";
 import { ProviderMark } from "../badges";
 import { Button, Card, ConfirmDialog, Spinner, Tooltip } from "../ui";
+import { useExternalOpen } from "./useExternalOpen";
 
 const label = externalLabel;
 
@@ -17,7 +18,7 @@ const label = externalLabel;
  */
 export function ExternalSessions({ provider }: { provider?: ProviderId }) {
   const t = useT();
-  const { upsertSession, openInWorkspace, toast } = useApp();
+  const { toast } = useApp();
   const [open, setOpen] = useState(false);
   // The sidebar's "elsewhere on this computer" list unfolds this section.
   const focus = useExternal((s) => s.focus);
@@ -32,7 +33,6 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
   const [items, setItems] = useState<ExternalSession[] | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
   const [takeOver, setTakeOver] = useState<ExternalSession | null>(null);
 
   const load = useCallback(async () => {
@@ -51,27 +51,10 @@ export function ExternalSessions({ provider }: { provider?: ProviderId }) {
     if (open && items == null) void load();
   }, [open, items, load]);
 
-  const openIt = async (s: ExternalSession, fork: boolean, takeOverConfirmed = false) => {
-    if (!s.cwd) return;
-    setBusy(s.providerSessionId + (fork ? ":fork" : ""));
-    try {
-      const rec = await api.externalSessionOpen({
-        provider: s.provider,
-        providerSessionId: s.providerSessionId,
-        cwd: s.cwd,
-        name: label(s).slice(0, 120) + (fork ? tr("sessions.ext.copySuffix") : ""),
-        fork,
-        takeOver: takeOverConfirmed,
-      });
-      upsertSession({ ...rec, live: rec.pid != null && !rec.endedAt });
-      openInWorkspace(rec.id);
-      setItems((v) => v?.filter((x) => fork || x.providerSessionId !== s.providerSessionId) ?? v);
-    } catch (e) {
-      toast({ kind: "error", title: fork ? tr("sessions.ext.copyNotOpened") : tr("sessions.ext.notResumed"), body: errorMessage(e) });
-    } finally {
-      setBusy(null);
-    }
-  };
+  const { open: openExternal, busy } = useExternalOpen((s, fork) =>
+    setItems((v) => v?.filter((x) => fork || x.providerSessionId !== s.providerSessionId) ?? v),
+  );
+  const openIt = (s: ExternalSession, fork: boolean, takeOverConfirmed = false) => openExternal(s, fork, takeOverConfirmed);
 
   const list = (items ?? []).filter((s) => !provider || s.provider === provider);
   return (

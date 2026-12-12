@@ -8,6 +8,8 @@ import { EXTERNAL_EVERY, externalLabel, refreshExternal, useExternal } from "../
 import { useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
+import { ExternalSessionDialog } from "../sessions/ExternalSessionDialog";
+import type { ExternalSession } from "../../lib/types";
 import { Tooltip } from "../ui";
 
 /** Running sessions are filtered by what they are doing, from their measured status. */
@@ -98,15 +100,11 @@ const is = (r: Route, ...names: Route["name"][]) => names.includes(r.name);
  */
 function ElsewhereSessions({ mode }: { mode: Mode }) {
   const t = useT();
-  const navigate = useApp((s) => s.navigate);
   const all = useExternal((s) => s.running);
   const list = all.filter((s) => inMode(s, mode));
   const [open, setOpen] = useState(true);
+  const [selected, setSelected] = useState<ExternalSession | null>(null);
   if (list.length === 0) return null;
-  const show = () => {
-    useExternal.setState({ focus: true });
-    navigate({ name: "sessions" });
-  };
   return (
     <div className="pb-2 pt-1">
       <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-1 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle hover:text-fg-muted">
@@ -121,7 +119,7 @@ function ElsewhereSessions({ mode }: { mode: Mode }) {
             return (
               <button
                 key={`${s.provider}:${s.providerSessionId || s.pid}`}
-                onClick={show}
+                onClick={() => setSelected(s)}
                 title={s.cwd ?? undefined}
                 className="flex w-full items-start gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left transition-all hover:border-border-strong hover:bg-hover/60"
               >
@@ -147,6 +145,7 @@ function ElsewhereSessions({ mode }: { mode: Mode }) {
           })}
         </div>
       )}
+      {selected && <ExternalSessionDialog session={selected} onClose={() => setSelected(null)} />}
     </div>
   );
 }
