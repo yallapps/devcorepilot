@@ -125,6 +125,7 @@ fn merge_prefers_running_sessions_skips_managed_ones_and_matches_projects() {
         confidence: if active { "documented" } else { "best-effort" },
         source: "t",
         project_id: None,
+        launcher: None,
     };
     let active = vec![mk("a", true, "C:\\Dev\\App", "2026-11-01T00:00:00Z")];
     let history = vec![
@@ -151,4 +152,107 @@ fn merge_prefers_running_sessions_skips_managed_ones_and_matches_projects() {
             "paths compared case- and slash-insensitively"
         );
     }
+}
+
+#[test]
+fn combines_claude_list_with_processes_and_leaves_own_sessions_out() {
+    let claude = parse_claude_agents(
+        r#"[{"pid":11,"cwd":"C:/a","kind":"interactive","sessionId":"aa629967-8d85-42fe-8004-78a6ff9b31ea","status":"busy"},
+            {"pid":12,"cwd":"C:/own","kind":"interactive","sessionId":"bb629967-8d85-42fe-8004-78a6ff9b31ea","status":"idle"}]"#,
+    );
+    let agent = |provider, pid, id: Option<&str>, ancestors: Vec<u32>| processes::RunningAgent {
+        provider,
+        pid,
+        cwd: Some(format!("C:/p{pid}")),
+        start: 1_796_000_000,
+        launcher: Some(format!("L{pid}")),
+        session_id: id.map(String::from),
+        ancestors,
+        ancestor_exes: vec![],
+    };
+    let agents = vec![
+        agent(ProviderId::ClaudeCode, 11, None, vec![1]),
+        agent(ProviderId::Codex, 21, None, vec![1]),
+        agent(ProviderId::Codex, 22, None, vec![1]),
+        agent(ProviderId::Gemini, 31, Some("g-1"), vec![300, 1]),
+        agent(ProviderId::OpenCode, 41, None, vec![1]),
+    ];
+    // 12: a Claude session this DevCorePilot runs; 300: the shell of one of its sessions.
+    let own = Own {
+        pids: [12, 300].into(),
+        exe: None,
+        host_dir: None,
+    };
+    let v = combine_running(claude, agents, &own);
+    let summary: Vec<_> = v
+        .iter()
+        .map(|s| (s.provider, s.pid, s.launcher.clone(), s.confidence))
+        .collect();
+    assert_eq!(
+        summary,
+        vec![
+            (
+                ProviderId::ClaudeCode,
+                Some(11),
+                Some("L11".into()),
+                "documented"
+            ),
+            (ProviderId::Codex, Some(21), Some("L21".into()), "process"),
+            (ProviderId::Codex, Some(22), Some("L22".into()), "process"),
+            (
+                ProviderId::OpenCode,
+                Some(41),
+                Some("L41".into()),
+                "process"
+            ),
+        ]
+    );
+    assert_eq!(
+        v[0].status.as_deref(),
+        Some("busy"),
+        "Claude keeps its documented status"
+    );
+    assert_eq!(v[1].status, None, "status unknown for a process");
+    // Two sessions without an id stay two entries after the merge.
+    let merged = merge(v, Vec::new(), &HashSet::new(), &[]);
+    assert_eq!(
+        merged
+            .iter()
+            .filter(|s| s.provider == ProviderId::Codex)
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn processes_started_by_this_devcorepilot_or_its_host_are_its_own() {
+    let a = |pid, exe: &str| processes::RunningAgent {
+        provider: ProviderId::OpenCode,
+        pid,
+        cwd: None,
+        start: 0,
+        launcher: None,
+        session_id: None,
+        ancestors: vec![1],
+        ancestor_exes: vec![PathBuf::from(exe)],
+    };
+    let own = Own {
+        pids: HashSet::new(),
+        exe: Some(PathBuf::from("/apps/devcorepilot")),
+        host_dir: Some(PathBuf::from("/data/host")),
+    };
+    let v = combine_running(
+        vec![],
+        vec![
+            a(1, "/apps/devcorepilot"),
+            a(2, "/data/host/bin/devcorepilot-host-abc"),
+            a(3, "/other/devcorepilot"),
+        ],
+        &own,
+    );
+    assert_eq!(
+        v.iter().map(|s| s.pid).collect::<Vec<_>>(),
+        vec![Some(3)],
+        "another DevCorePilot is not this one"
+    );
 }

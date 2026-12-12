@@ -344,6 +344,7 @@ pub fn run() {
             commands_memory::ai_memory_summarize,
             commands_memory::ai_memory_backfill,
             commands_discovery::external_sessions_list,
+            commands_discovery::external_running,
             commands_discovery::external_session_open,
             commands_organize::groups_list,
             commands_organize::group_create,
