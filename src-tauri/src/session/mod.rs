@@ -132,6 +132,10 @@ pub struct SessionManager {
     hook: RwLock<Option<HookEndpoint>>,
     reconnector: Mutex<Option<Reconnector>>,
     last_reconnect: Mutex<Option<std::time::Instant>>,
+    /// Minimum time between two reconnection attempts (30 s; shorter in tests).
+    reconnect_window: Mutex<Duration>,
+    /// A reconnection is already planned for when the window has passed.
+    reconnect_planned: AtomicBool,
     /// Reset time of the quota window already notified as over the ceiling.
     quota_alerted: Mutex<Option<i64>>,
     data_dir: PathBuf,
@@ -157,6 +161,8 @@ impl SessionManager {
             backend: RwLock::new(backend.clone()),
             reconnector: Mutex::new(None),
             last_reconnect: Mutex::new(None),
+            reconnect_window: Mutex::new(Duration::from_secs(30)),
+            reconnect_planned: AtomicBool::new(false),
             quota_alerted: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
@@ -201,6 +207,11 @@ impl SessionManager {
     /// or another DevCorePilot window took the connection).
     pub fn set_reconnector(&self, r: Reconnector) {
         *self.reconnector.lock() = Some(r);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_reconnect_window(&self, d: Duration) {
+        *self.reconnect_window.lock() = d;
     }
 
     fn backend(&self) -> Arc<dyn PtyBackend> {
@@ -968,24 +979,45 @@ impl SessionManager {
     /// never fight over the host in a loop), re-adopt what is still alive, and record the rest
     /// as lost.
     fn on_host_lost(self: &Arc<Self>) {
-        let recent = self
-            .last_reconnect
-            .lock()
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(30));
-        let replacement = if recent {
-            None
-        } else {
-            *self.last_reconnect.lock() = Some(std::time::Instant::now());
-            self.reconnector.lock().as_ref().and_then(|r| r())
-        };
-        if let Some(b) = replacement {
-            log::warn!("session host connection lost; reconnected ({:?})", b.kind());
-            self.install(b);
-            self.sink.backend_changed();
-        } else {
-            log::error!("session host connection lost; no reconnection");
+        let window = *self.reconnect_window.lock();
+        let since = self.last_reconnect.lock().map(|t| t.elapsed());
+        if let Some(since) = since.filter(|s| *s < window) {
+            // Too soon to take the host back. The connection is gone, so which sessions still
+            // run is unknown: they are left as they are (not recorded as ended) and the
+            // reconnection is tried once the window has passed.
+            log::warn!("session host connection lost again; reconnecting later");
+            if !self.reconnect_planned.swap(true, Ordering::SeqCst) {
+                let me = Arc::downgrade(self);
+                let wait = window - since;
+                let _ = std::thread::Builder::new()
+                    .name("host-reconnect".into())
+                    .spawn(move || {
+                        std::thread::sleep(wait);
+                        if let Some(m) = me.upgrade() {
+                            m.reconnect_planned.store(false, Ordering::SeqCst);
+                            m.on_host_lost();
+                        }
+                    });
+            }
+            return;
         }
-        let alive: HashSet<String> = self.backend().live().into_iter().map(|l| l.id).collect();
+        *self.last_reconnect.lock() = Some(std::time::Instant::now());
+        let replacement = self.reconnector.lock().as_ref().and_then(|r| r());
+        let alive: HashSet<String> = if let Some(b) = replacement {
+            log::warn!("session host connection lost; reconnected ({:?})", b.kind());
+            self.install(b.clone());
+            self.sink.backend_changed();
+            // The new connection may already be gone (taken again meanwhile): its own loss is
+            // handled when reported; sessions are not recorded as lost from an unknown list.
+            let Some(live) = b.live_checked() else {
+                return;
+            };
+            live.into_iter().map(|l| l.id).collect()
+        } else {
+            // The host cannot be reached at all: its sessions are gone.
+            log::error!("session host connection lost; no reconnection");
+            HashSet::new()
+        };
         for id in self.running_ids() {
             if alive.contains(&id) {
                 continue;

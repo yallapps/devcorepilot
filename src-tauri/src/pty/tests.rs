@@ -486,6 +486,83 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
 }
 
 #[test]
+fn a_second_drop_soon_after_keeps_sessions_and_reconnects_later() {
+    let dir = tempfile::tempdir().unwrap();
+    let ep = start_host(dir.path());
+    let db = Arc::new(Database::open(&dir.path().join("t.db")).unwrap());
+    let (exe, args) = shell(&two_phase(30));
+    db.with(|c| {
+        repo::provider_config_set(
+            c,
+            &ProviderConfig {
+                provider: "codex".into(),
+                custom_path: Some(crate::providers::test_agent(&exe, &args).0),
+                extra_args: crate::providers::test_agent(&exe, &args).1,
+                enabled: true,
+            },
+        )
+    })
+    .unwrap();
+    let sink = Arc::new(Sink::default());
+    let mgr = SessionManager::new(
+        db.clone(),
+        sink.clone(),
+        RemoteBackend::connect_to(&ep, "t").unwrap(),
+        dir.path().into(),
+    );
+    mgr.set_reconnect_window(Duration::from_secs(3));
+    let reconnects = Arc::new(Mutex::new(0));
+    let (r2, ep2) = (reconnects.clone(), ep.clone());
+    mgr.set_reconnector(Box::new(move || {
+        *r2.lock() += 1;
+        RemoteBackend::connect_to(&ep2, "t")
+            .ok()
+            .map(|b| b as Arc<dyn PtyBackend>)
+    }));
+    let rec = mgr
+        .create(CreateSessionRequest {
+            provider: "codex".into(),
+            project_id: None,
+            cwd: Some(dir.path().to_string_lossy().into_owned()),
+            name: None,
+            worktree_path: None,
+            initial_prompt: None,
+            cols: None,
+            rows: None,
+            include_memory: None,
+            shell: None,
+            launch: None,
+        })
+        .unwrap();
+    let first = RemoteBackend::connect_to(&ep, "x").unwrap();
+    assert!(wait_until(10, || *reconnects.lock() == 1));
+    assert!(
+        wait_until(5, || !first.is_connected()),
+        "the UI took the host back"
+    );
+    // A second drop inside the window: nothing is recorded as ended, no failure notice.
+    let second = RemoteBackend::connect_to(&ep, "y").unwrap();
+    assert!(wait_until(5, || second.is_connected()));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(*reconnects.lock(), 1);
+    assert!(mgr.is_running(&rec.id), "kept while the state is unknown");
+    let r = db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert!(r.ended_at.is_none(), "not recorded as lost: {r:?}");
+    // Once the window has passed, the UI reconnects and finds the session alive.
+    assert!(wait_until(10, || *reconnects.lock() == 2));
+    assert!(wait_until(5, || !second.is_connected()));
+    assert!(mgr.is_running(&rec.id));
+    let r = db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert!(r.ended_at.is_none(), "still not lost: {r:?}");
+    assert!(
+        !sink.notes.lock().contains(&NotificationKind::SessionFailed),
+        "no failure notice"
+    );
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(10, || !mgr.is_running(&rec.id)));
+}
+
+#[test]
 fn a_late_turn_end_answer_is_neither_sent_nor_recorded_as_delivered() {
     use std::io::{BufRead, BufReader, Write};
     let dir = tempfile::tempdir().unwrap();

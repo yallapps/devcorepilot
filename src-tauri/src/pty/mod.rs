@@ -116,6 +116,11 @@ pub trait PtyBackend: Send + Sync {
     fn detach(&self, id: &str, sub: u64);
     /// Sessions currently owned by the backend.
     fn live(&self) -> Vec<LiveSession>;
+    /// Like [`live`](Self::live), but `None` when the backend could not answer (connection gone):
+    /// an unknown list, not an empty one.
+    fn live_checked(&self) -> Option<Vec<LiveSession>> {
+        Some(self.live())
+    }
 }
 
 /// Session ids are UUIDs; anything else is refused before it can reach a file path.
