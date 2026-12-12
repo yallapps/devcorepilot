@@ -490,8 +490,30 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     mgr.db
         .with(|c| crate::features::queue_add_auto(c, &rec.id, "flagged one"))
         .unwrap();
+    // The Stop event that follows says whether the relay got it (the text is attached).
+    let delivered = |text: &str| {
+        let mut m = stop(serde_json::json!({}));
+        m.payload[crate::pty::DELIVERED_KEY] = serde_json::json!(text);
+        m
+    };
+    let sent = |body: &str| {
+        mgr.db
+            .with(|c| crate::features::queue_list(c, &rec.id))
+            .unwrap()
+            .into_iter()
+            .any(|q| q.body == body && q.status == "sent")
+    };
     let reply = mgr.turn_end_reply(&stop(serde_json::json!({}))).unwrap();
     assert!(reply.ends_with("flagged one"));
+    // The reply was dropped on its way (Stop without it): still queued, offered again.
+    mgr.handle_hook(stop(serde_json::json!({})));
+    assert!(!sent("flagged one"));
+    assert_eq!(
+        mgr.turn_end_reply(&stop(serde_json::json!({}))).as_deref(),
+        Some(reply.as_str())
+    );
+    mgr.handle_hook(delivered(&reply));
+    assert!(sent("flagged one"));
     assert_eq!(mgr.turn_end_reply(&stop(serde_json::json!({}))), None);
     // With turn-end delivery on for the session, any pending prompt goes.
     mgr.db
@@ -503,11 +525,9 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             )
         })
         .unwrap();
-    assert!(
-        mgr.turn_end_reply(&stop(serde_json::json!({})))
-            .unwrap()
-            .ends_with("manual one")
-    );
+    let reply = mgr.turn_end_reply(&stop(serde_json::json!({}))).unwrap();
+    assert!(reply.ends_with("manual one"));
+    mgr.handle_hook(delivered(&reply));
     // Subagent stops, other events and providers without a usable Stop hook never deliver.
     mgr.db
         .with(|c| crate::features::queue_add_auto(c, &rec.id, "later"))
@@ -522,7 +542,18 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     // Codex (hooks installed and trusted by the user) gets the same delivery.
     let mut codex = stop(serde_json::json!({}));
     codex.provider = "codex".into();
-    assert!(mgr.turn_end_reply(&codex).unwrap().ends_with("later"));
+    let later = mgr.turn_end_reply(&codex).unwrap();
+    assert!(later.ends_with("later"));
+
+    // The Stop event that carried a delivery keeps the session Working, without a "done" popup.
+    let notes_before = sink.notes.lock().len();
+    mgr.handle_hook(delivered(&later));
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.status_confidence.as_str()),
+        ("working", "measured")
+    );
+    assert_eq!(sink.notes.lock().len(), notes_before);
     let events = mgr
         .db
         .with(|c| repo::event_list(c, Some(&rec.id), 20))
@@ -534,18 +565,6 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             .count(),
         3
     );
-
-    // The Stop event that carried a delivery keeps the session Working, without a "done" popup.
-    let notes_before = sink.notes.lock().len();
-    let mut delivered = stop(serde_json::json!({}));
-    delivered.payload[crate::pty::DELIVERED_KEY] = serde_json::json!("later");
-    mgr.handle_hook(delivered);
-    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
-    assert_eq!(
-        (r.status.as_str(), r.status_confidence.as_str()),
-        ("working", "measured")
-    );
-    assert_eq!(sink.notes.lock().len(), notes_before);
     mgr.stop(&rec.id).unwrap();
 }
 

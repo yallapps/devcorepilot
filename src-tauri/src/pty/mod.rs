@@ -229,11 +229,13 @@ impl LocalBackend {
             // Turn-end delivery (TD-023): ask the responder first, then report the event with
             // the delivered text attached so the manager records it consistently.
             let responder = me.responder.lock().clone();
+            let asked = std::time::Instant::now();
             let reply = if msg.want_reply {
                 responder.and_then(|r| r(&msg))
             } else {
                 None
-            };
+            }
+            .filter(|_| asked.elapsed() <= crate::hooks::REPLY_DEADLINE);
             if let (Some(text), Some(obj)) = (&reply, msg.payload.as_object_mut()) {
                 obj.insert(DELIVERED_KEY.into(), serde_json::json!(text));
             }

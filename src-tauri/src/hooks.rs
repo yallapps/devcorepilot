@@ -63,6 +63,9 @@ pub type HookHandler = Arc<dyn Fn(HookMessage) -> Option<String> + Send + Sync>;
 
 /// How long the relay waits for a turn-end reply before letting the agent stop normally.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(4);
+/// A turn-end reply found later than this is not sent (and not recorded as delivered): the relay,
+/// waiting at most [`REPLY_TIMEOUT`], might no longer be there to receive it.
+pub const REPLY_DEADLINE: Duration = Duration::from_millis(2500);
 
 pub struct HookServer {
     pub port: u16,

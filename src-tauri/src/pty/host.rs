@@ -266,7 +266,7 @@ impl Host {
             self.replies.lock().remove(&qid);
             return None;
         }
-        let reply = rx.recv_timeout(Duration::from_secs(3)).ok().flatten();
+        let reply = rx.recv_timeout(crate::hooks::REPLY_DEADLINE).ok().flatten();
         self.replies.lock().remove(&qid);
         reply
     }

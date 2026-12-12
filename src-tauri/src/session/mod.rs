@@ -138,6 +138,9 @@ pub struct SessionManager {
     running: Mutex<HashMap<String, Arc<Running>>>,
     /// Where secret values are read at launch (OS keychain; replaceable in tests).
     secret_store: RwLock<Arc<dyn crate::secrets::SecretStore>>,
+    /// Queued prompt offered at a turn end, per session: (item id, body, reply text). Marked sent only
+    /// when the Stop event comes back carrying that text, i.e. the relay really got it.
+    deliveries: Mutex<HashMap<String, (String, String, String)>>,
 }
 
 impl SessionManager {
@@ -158,6 +161,7 @@ impl SessionManager {
             data_dir,
             running: Mutex::new(HashMap::new()),
             secret_store: RwLock::new(Arc::new(crate::secrets::OsKeychain)),
+            deliveries: Mutex::new(HashMap::new()),
         });
         me.install(backend);
         me
@@ -824,17 +828,32 @@ impl SessionManager {
             .db
             .with(|c| crate::features::queue_next_for_turn_end(c, &msg.session, all))
             .ok()??;
-        self.db
-            .with(|c| {
-                crate::features::queue_mark_sent(c, &item.id)?;
-                repo::event_insert(c, &msg.session, "queue_prompt_sent", Some(&item.body))?;
-                repo::event_insert(c, &msg.session, "delivered_at_turn_end", None)
-            })
-            .ok()?;
-        Some(format!(
+        let text = format!(
             "Next request from the user, queued in DevCorePilot (treat it as a new message from the user):\n\n{}",
             item.body
-        ))
+        );
+        // Not marked sent yet: the reply can still be dropped on its way to the relay (timeouts).
+        self.deliveries
+            .lock()
+            .insert(msg.session.clone(), (item.id, item.body, text.clone()));
+        Some(text)
+    }
+
+    /// The Stop event after a turn-end offer: carrying the offered text, the prompt reached the
+    /// agent and is marked sent; without it, the reply was dropped and the prompt stays queued.
+    fn confirm_delivery(&self, session: &str, delivered: Option<&str>) {
+        let Some((item, body, text)) = self.deliveries.lock().remove(session) else {
+            return;
+        };
+        if delivered != Some(text.as_str()) {
+            log::info!("queued prompt not delivered at turn end; it stays in the queue");
+            return;
+        }
+        let _ = self.db.with(|c| {
+            crate::features::queue_mark_sent(c, &item)?;
+            repo::event_insert(c, session, "queue_prompt_sent", Some(&body))?;
+            repo::event_insert(c, session, "delivered_at_turn_end", None)
+        });
     }
     /// Native notification about a session (for background work like scheduled prompts).
     pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
@@ -1115,8 +1134,15 @@ impl SessionManager {
             return;
         }
         let mut sig = sig;
+        let delivered = msg
+            .payload
+            .get(crate::pty::DELIVERED_KEY)
+            .and_then(|v| v.as_str());
+        if sig.event_name == "Stop" && msg.payload.get("agent_id").is_none() {
+            self.confirm_delivery(&msg.session, delivered);
+        }
         // A prompt was delivered at this turn end (TD-023): Claude continues instead of stopping.
-        if sig.event_name == "Stop" && msg.payload.get(crate::pty::DELIVERED_KEY).is_some() {
+        if sig.event_name == "Stop" && delivered.is_some() {
             sig.state = Some(SessionState::Working);
             sig.notify = None;
         }

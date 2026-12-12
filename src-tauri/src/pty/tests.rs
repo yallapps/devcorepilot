@@ -486,6 +486,43 @@ fn ui_reconnects_and_keeps_sessions_when_host_connection_drops() {
 }
 
 #[test]
+fn a_late_turn_end_answer_is_neither_sent_nor_recorded_as_delivered() {
+    use std::io::{BufRead, BufReader, Write};
+    let dir = tempfile::tempdir().unwrap();
+    let ep = start_host(dir.path());
+    let ui = RemoteBackend::connect_to(&ep, "t").unwrap();
+    let ev = record_events(&*ui);
+    ui.set_hook_responder(Arc::new(|_| {
+        std::thread::sleep(crate::hooks::REPLY_DEADLINE + Duration::from_millis(300));
+        Some("too late".to_string())
+    }));
+    let hook = ui.hook_endpoint().unwrap();
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", hook.port)).unwrap();
+    let sid = id();
+    let msg = crate::hooks::HookMessage {
+        token: crate::hooks::session_token(&hook.token, &sid),
+        session: sid,
+        provider: "claude-code".into(),
+        payload: serde_json::json!({ "hook_event_name": "Stop" }),
+        want_reply: true,
+    };
+    s.write_all((serde_json::to_string(&msg).unwrap() + "\n").as_bytes())
+        .unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let mut line = String::new();
+    BufReader::new(s).read_line(&mut line).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
+    assert!(v["block"].is_null(), "nothing delivered: {line}");
+    assert!(wait_until(5, || {
+        ev.lock().iter().any(|(e, _)| {
+            matches!(e, BackendEvent::Hook { message }
+                if message.payload["hook_event_name"] == "Stop"
+                    && message.payload.get(DELIVERED_KEY).is_none())
+        })
+    }));
+}
+
+#[test]
 fn host_asks_the_ui_for_turn_end_delivery() {
     use std::io::{BufRead, BufReader, Write};
     let dir = tempfile::tempdir().unwrap();
