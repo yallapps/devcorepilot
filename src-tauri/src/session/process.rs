@@ -34,7 +34,8 @@ pub fn looks_like_agent(pid: u32) -> bool {
 }
 
 /// Executable names DevCorePilot starts as a session: every provider's agent (or the runtime
-/// it runs on) and the plain terminals. Shells are matched exactly (`sh` must not match `ssh`).
+/// it runs on) and the plain terminals. Matched exactly (`sh` is not `ssh`, `bun` is not
+/// `ubuntu`), or as `<name>-<platform>` for an agent's native build.
 fn agent_like_name(name: &str) -> bool {
     let n = name.to_lowercase();
     let stem = n.strip_suffix(".exe").unwrap_or(&n);
@@ -50,7 +51,42 @@ fn agent_like_name(name: &str) -> bool {
         "sh",
         "dash",
     ];
-    AGENTS.iter().any(|k| stem.contains(k)) || SHELLS.contains(&stem)
+    AGENTS
+        .iter()
+        .any(|k| stem == *k || stem.strip_prefix(k).is_some_and(|r| r.starts_with('-')))
+        || SHELLS.contains(&stem)
+}
+
+/// Whether `pid` is still the process started for a session at `started_at` (RFC 3339): alive,
+/// named like an agent or a shell, and started at that time (a few seconds early for clock
+/// rounding, up to two minutes late). A PID reused after a reboot, by the Claude desktop app or
+/// by the user's own terminal, belongs to a process started later: it is never taken (or
+/// terminated) as the session's. Without a recorded start, the name alone decides.
+pub fn is_session_process(pid: u32, started_at: Option<&str>) -> bool {
+    let mut sys = System::new();
+    let p = Pid::from_u32(pid);
+    sys.refresh_processes_specifics(
+        ProcessesToUpdate::Some(&[p]),
+        true,
+        ProcessRefreshKind::nothing(),
+    );
+    let Some(proc_) = sys.process(p) else {
+        return false;
+    };
+    if !agent_like_name(&proc_.name().to_string_lossy()) {
+        return false;
+    }
+    let Some(at) = started_at
+        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+        .map(|d| d.timestamp())
+    else {
+        return true;
+    };
+    started_near(proc_.start_time() as i64, at)
+}
+
+fn started_near(process_start: i64, session_start: i64) -> bool {
+    (session_start - 5..=session_start + 120).contains(&process_start)
 }
 
 /// Kill `pid` and all its descendants (children first).
@@ -99,7 +135,11 @@ mod tests {
         ] {
             assert!(agent_like_name(n), "{n}");
         }
+        assert!(agent_like_name("codex-x86_64-pc-windows-msvc.exe"));
         for n in [
+            "ubuntu.exe",
+            "claudette.exe",
+            "nodemon",
             "svchost.exe",
             "ssh.exe",
             "explorer.exe",
@@ -108,6 +148,41 @@ mod tests {
         ] {
             assert!(!agent_like_name(n), "{n}");
         }
+    }
+
+    #[test]
+    fn a_session_process_is_the_one_started_with_the_session() {
+        assert!(started_near(1_000, 1_000) && started_near(1_100, 1_000));
+        assert!(started_near(997, 1_000), "clock rounding");
+        assert!(!started_near(1_000 + 3_600, 1_000), "reused after a reboot");
+        assert!(
+            !started_near(900, 1_000),
+            "running before the session started"
+        );
+        #[cfg(windows)]
+        let mut child = std::process::Command::new("cmd")
+            .args(["/c", "ping -n 30 127.0.0.1 >NUL"])
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", "sleep 30; true"])
+            .spawn()
+            .unwrap();
+        let now = chrono::Utc::now();
+        let at = |d: chrono::Duration| (now + d).to_rfc3339();
+        assert!(is_session_process(
+            child.id(),
+            Some(&at(chrono::Duration::zero()))
+        ));
+        assert!(is_session_process(child.id(), None));
+        assert!(!is_session_process(
+            child.id(),
+            Some(&at(chrono::Duration::hours(-2)))
+        ));
+        let _ = child.kill();
+        let _ = child.wait();
+        assert!(!is_session_process(child.id(), None));
     }
 
     #[test]
