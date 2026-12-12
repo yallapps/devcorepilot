@@ -40,7 +40,7 @@ function themeFromCss(): ITheme {
     foreground: v("--fg"),
     cursor: v("--accent"),
     cursorAccent: v("--term-bg"),
-    selectionBackground: light ? "rgba(91,76,240,0.22)" : "rgba(123,108,255,0.32)",
+    selectionBackground: light ? "rgba(0,0,0,0.16)" : "rgba(255,255,255,0.2)",
     black: light ? "#1f2328" : "#1e1e1e",
     brightBlack: light ? "#57606a" : "#666666",
     red: "#f26d6d",
