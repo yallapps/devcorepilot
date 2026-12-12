@@ -91,7 +91,8 @@ fn session_process(pid: u32, started_at: Option<&str>, check_name: bool) -> bool
         .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
         .map(|d| d.timestamp())
     else {
-        return true;
+        // No start time to compare: only a known agent or shell name identifies it.
+        return check_name;
     };
     started_near(proc_.start_time() as i64, at)
 }
@@ -193,7 +194,14 @@ mod tests {
             !is_session_process(me, None),
             "a test binary is not an agent"
         );
-        assert!(may_still_run_session(me, None));
+        assert!(may_still_run_session(
+            me,
+            Some(&at(chrono::Duration::zero()))
+        ));
+        assert!(
+            !may_still_run_session(me, None),
+            "without a start time, a reused PID never blocks"
+        );
         assert!(!is_session_process(
             child.id(),
             Some(&at(chrono::Duration::hours(-2)))

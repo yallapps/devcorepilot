@@ -559,6 +559,82 @@ fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
 }
 
 #[test]
+fn an_undelivered_offer_is_requeued_only_by_its_own_turn_end() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let stop = || HookMessage {
+        token: String::new(),
+        session: rec.id.clone(),
+        provider: "claude-code".into(),
+        payload: serde_json::json!({ "hook_event_name": "Stop" }),
+        want_reply: true,
+    };
+    let status = || {
+        mgr.db
+            .with(|c| crate::features::queue_list(c, &rec.id))
+            .unwrap()[0]
+            .status
+            .clone()
+    };
+    mgr.db
+        .with(|c| crate::features::queue_add_auto(c, &rec.id, "one"))
+        .unwrap();
+    // Its own Stop event comes back without the text (the reply was dropped): back in the queue.
+    assert!(mgr.turn_end_reply(&stop()).is_some());
+    assert_eq!(status(), "sent");
+    mgr.handle_hook(stop());
+    assert_eq!(status(), "pending");
+    // Offered again; its Stop event was seen by another window. A much later Stop does not
+    // requeue it (the agent may have run it).
+    assert!(mgr.turn_end_reply(&stop()).is_some());
+    if let Some(d) = mgr.deliveries.lock().get_mut(&rec.id) {
+        d.3 = std::time::Instant::now() - Duration::from_secs(600);
+    }
+    mgr.handle_hook(stop());
+    assert_eq!(status(), "sent");
+    mgr.stop(&rec.id).unwrap();
+}
+
+#[test]
+fn an_orphan_with_any_executable_name_is_terminated() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    // An agent set in Settings › Agents with an unusual name, left by a crash.
+    #[cfg(windows)]
+    let mut agent = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    #[cfg(not(windows))]
+    let mut agent = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    mgr.db
+        .with(|c| repo::session_mark_started(c, &rec.id, Some(agent.id())))
+        .unwrap();
+    assert!(mgr.resume(&rec.id, None, None).is_err());
+    mgr.kill_orphan(&rec.id).unwrap();
+    assert!(
+        wait_until(|| agent.try_wait().ok().flatten().is_some()),
+        "terminated"
+    );
+}
+
+#[test]
 fn a_queued_prompt_is_offered_once_to_the_conversation_the_user_follows() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"

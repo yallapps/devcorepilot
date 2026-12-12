@@ -111,6 +111,10 @@ pub struct CreateSessionRequest {
 /// Produces a replacement backend after the detached host connection was lost.
 pub type Reconnector = Box<dyn Fn() -> Option<Arc<dyn PtyBackend>> + Send + Sync>;
 pub type HostProbe = Box<dyn Fn() -> bool + Send + Sync>;
+/// (item id, body, reply text, offered at).
+type Delivery = (String, String, String, std::time::Instant);
+/// The Stop event of a turn end is reported right after its reply was written to the relay.
+const OFFER_SETTLES_WITHIN: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -145,9 +149,8 @@ pub struct SessionManager {
     running: Mutex<HashMap<String, Arc<Running>>>,
     /// Where secret values are read at launch (OS keychain; replaceable in tests).
     secret_store: RwLock<Arc<dyn crate::secrets::SecretStore>>,
-    /// Queued prompt offered at a turn end, per session: (item id, body, reply text). Marked sent only
-    /// when the Stop event comes back carrying that text, i.e. the relay really got it.
-    deliveries: Mutex<HashMap<String, (String, String, String)>>,
+    /// Queued prompt offered at a turn end, per session: (item id, body, reply text, when).
+    deliveries: Mutex<HashMap<String, Delivery>>,
 }
 
 impl SessionManager {
@@ -882,21 +885,27 @@ impl SessionManager {
         );
         // Marked sent before it leaves: whatever happens next, it is never offered twice (by this
         // window, another one, or after a restart). Not marked, nothing is offered.
-        self.db
+        if !self
+            .db
             .with(|c| crate::features::queue_mark_sent(c, &item.id))
-            .ok()?;
-        self.deliveries
-            .lock()
-            .insert(msg.session.clone(), (item.id, item.body, text.clone()));
+            .ok()?
+        {
+            return None;
+        }
+        self.deliveries.lock().insert(
+            msg.session.clone(),
+            (item.id, item.body, text.clone(), std::time::Instant::now()),
+        );
         Some(text)
     }
 
     /// The session's Stop event after a turn-end offer. Carrying the offered text, the agent got
     /// it: recorded as delivered. Without it the reply was dropped on its way (timeouts): the
-    /// prompt goes back to the queue. An offer whose Stop is seen elsewhere (another window)
-    /// stays sent: a lost prompt is shown as sent, never run twice.
+    /// prompt goes back to the queue, but only from the Stop event of that same turn end (sent
+    /// right after the reply): a later one means that event was seen elsewhere (another window),
+    /// and the prompt stays sent. A lost prompt is shown as sent, never run twice.
     fn confirm_delivery(&self, session: &str, delivered: Option<&str>) {
-        let Some((item, body, text)) = self.deliveries.lock().remove(session) else {
+        let Some((item, body, text, at)) = self.deliveries.lock().remove(session) else {
             return;
         };
         let result = if delivered == Some(text.as_str()) {
@@ -904,9 +913,12 @@ impl SessionManager {
                 repo::event_insert(c, session, "queue_prompt_sent", Some(&body))?;
                 repo::event_insert(c, session, "delivered_at_turn_end", None)
             })
-        } else {
+        } else if at.elapsed() < OFFER_SETTLES_WITHIN {
             log::info!("queued prompt not delivered at turn end; back in the queue");
             self.db.with(|c| crate::features::queue_requeue(c, &item))
+        } else {
+            log::warn!("turn-end offer not settled by its own Stop event; left as sent");
+            Ok(())
         };
         if let Err(e) = result {
             log::warn!("turn-end delivery could not be recorded: {e}");
@@ -1023,7 +1035,7 @@ impl SessionManager {
             .pid
             .ok_or_else(|| AppError::NotFound("no process recorded".into()))?
             as u32;
-        if process::is_session_process(pid, rec.started_at.as_deref()) {
+        if process::may_still_run_session(pid, rec.started_at.as_deref()) {
             process::kill_tree(pid);
         }
         self.db.with(|c| {
