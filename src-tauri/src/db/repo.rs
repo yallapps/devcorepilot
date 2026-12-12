@@ -519,6 +519,8 @@ pub fn session_set_pid(c: &Connection, id: &str, pid: Option<u32>) -> AppResult<
 
 /// Forgets the recorded worktree at `path` of a project, however the path is spelled (`\` or
 /// `/`, letter case on Windows): git and the interface print it differently from how it was saved.
+/// Spelling only: this runs under the database lock, where the disk (perhaps an offline network
+/// drive) must not be touched.
 pub fn worktree_forget(c: &Connection, project_id: &str, path: &str) -> AppResult<()> {
     let ids: Vec<String> = {
         let mut q = c.prepare("SELECT id, path FROM git_worktrees WHERE project_id = ?1")?;
@@ -526,7 +528,7 @@ pub fn worktree_forget(c: &Connection, project_id: &str, path: &str) -> AppResul
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?
         .filter_map(Result::ok)
-        .filter(|(_, p)| crate::git::same_location(p, path))
+        .filter(|(_, p)| crate::git::same_spelling(p, path))
         .map(|(id, _)| id)
         .collect()
     };

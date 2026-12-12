@@ -350,22 +350,29 @@ pub fn worktree_add(
     git(repo, &args).map(|_| ())
 }
 
+/// The same path written two ways (`\` or `/`, a trailing separator, `\\?\`, letter case on
+/// Windows), without touching the disk.
+pub fn same_spelling(a: &str, b: &str) -> bool {
+    spelled(a) == spelled(b)
+}
+
+fn spelled(s: &str) -> String {
+    let s = s.replace('\\', "/");
+    let s = s.trim_end_matches('/');
+    let s = s.strip_prefix("//?/").unwrap_or(s);
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
 /// Whether two paths name the same folder. Spelling first (separators, trailing slash, case on
 /// Windows), then the real location on disk: git reports resolved paths, while the same folder can
 /// be reached through a symlink (macOS `/var` → `/private/var`) or an 8.3 short name on Windows
 /// (`C:\Users\RUNNER~1`).
 pub fn same_location(a: &str, b: &str) -> bool {
-    fn spelled(s: &str) -> String {
-        let s = s.replace('\\', "/");
-        let s = s.trim_end_matches('/');
-        let s = s.strip_prefix("//?/").unwrap_or(s);
-        if cfg!(windows) {
-            s.to_lowercase()
-        } else {
-            s.to_string()
-        }
-    }
-    if spelled(a) == spelled(b) {
+    if same_spelling(a, b) {
         return true;
     }
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
