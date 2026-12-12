@@ -2,10 +2,13 @@
 // installed on this computer. Unknown or missing names fall back to the system's monospace font.
 
 export const TERMINAL_FONT_SETTING = "terminal.fontFamily";
-export const DEFAULT_TERMINAL_FONT = "Cascadia Mono";
+/** Shipped with the app (@fontsource-variable/jetbrains-mono, OFL): available on every computer. */
+export const BUNDLED_FONT = "JetBrains Mono Variable";
+export const DEFAULT_TERMINAL_FONT = BUNDLED_FONT;
 
 /** Candidates offered in Settings (only those found on this computer are listed). */
 export const MONO_FONTS = [
+  BUNDLED_FONT,
   "Cascadia Mono",
   "Cascadia Code",
   "Consolas",
@@ -23,6 +26,21 @@ export const MONO_FONTS = [
   "Monaco",
   "Courier New",
 ];
+
+/** Default of 0.4.0, kept by anyone who opened the setting then; replaced once by the built-in font. */
+export const PREVIOUS_DEFAULT_FONT = "Cascadia Mono";
+export const FONT_MIGRATED_SETTING = "terminal.fontMigrated";
+
+/**
+ * One-time move to the redesign's terminal font: a saved 0.4.0 default becomes the built-in font;
+ * any other choice is kept. Returns the settings to write (empty when nothing changes).
+ */
+export function terminalFontMigration(settings: Record<string, unknown>): Record<string, unknown> {
+  if (settings[FONT_MIGRATED_SETTING]) return {};
+  const out: Record<string, unknown> = { [FONT_MIGRATED_SETTING]: true };
+  if (settings[TERMINAL_FONT_SETTING] === PREVIOUS_DEFAULT_FONT) out[TERMINAL_FONT_SETTING] = BUNDLED_FONT;
+  return out;
+}
 
 const FALLBACK = `Consolas, "DejaVu Sans Mono", Menlo, monospace`;
 
@@ -53,5 +71,5 @@ export function fontInstalled(name: string): boolean {
 }
 
 export function installedMonoFonts(): string[] {
-  return MONO_FONTS.filter(fontInstalled);
+  return MONO_FONTS.filter((f) => f === BUNDLED_FONT || fontInstalled(f));
 }

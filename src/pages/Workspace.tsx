@@ -1,7 +1,8 @@
 import { Columns2, FolderGit2, Grid2x2, ListOrdered, PanelRight, Plus, RotateCcw, Square, SquareTerminal, X } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { Group, Panel, Separator } from "react-resizable-panels";
-import { ProviderMark, StatusBadge } from "../components/badges";
+import { ProviderMark, StatusBadge, StatusDot } from "../components/badges";
+import { runningInOrder, useMode } from "../lib/mode";
 import { WorktreeDialog } from "../components/git/WorktreeDialog";
 import { QueuePanel } from "../components/sessions/QueuePanel";
 import { MuteButton, SessionMenu, useSessionCommands } from "../components/sessions/SessionActions";
@@ -233,6 +234,57 @@ function PaneView({ index }: { index: number }) {
   );
 }
 
+/**
+ * Running sessions as tabs above the panes (same order and numbers as the sidebar). A click shows
+ * the session in the active pane, or focuses the pane that already shows it.
+ */
+function SessionTabs() {
+  const t = useT();
+  const { sessions, projects, panes, activePane, openInWorkspace, openNewSession } = useApp();
+  const [mode] = useMode();
+  const list = runningInOrder(sessions, projects, mode);
+  const current = panes[activePane];
+  if (list.length === 0) return null;
+  return (
+    <div role="tablist" aria-label={t("pages.workspace.tabs")} className="flex h-9 shrink-0 items-stretch gap-1 overflow-x-auto border-b border-border bg-bg-subtle px-2 font-mono">
+      {list.map((s, i) => {
+        const selected = s.id === current;
+        const shown = panes.includes(s.id);
+        const waiting = s.status === "waiting_for_input";
+        return (
+          <button
+            key={s.id}
+            role="tab"
+            aria-selected={selected}
+            onClick={() => openInWorkspace(s.id)}
+            title={i < 9 ? `${s.name} · Alt+${i + 1}` : s.name}
+            className={cn(
+              "relative my-1 flex max-w-[220px] shrink-0 items-center gap-2 rounded-md border px-2.5 text-[12px] transition-all",
+              selected
+                ? "border-accent/50 bg-accent-soft text-fg shadow-glow"
+                : shown
+                  ? "border-border-strong text-fg-muted hover:text-fg"
+                  : waiting
+                    ? "border-warning/40 text-fg-muted hover:text-fg"
+                    : "border-transparent text-fg-subtle hover:bg-hover hover:text-fg",
+            )}
+          >
+            <StatusDot session={s} className={cn(waiting && "animate-ring")} />
+            <ProviderMark provider={s.provider} size={14} />
+            <span className="truncate font-medium">{s.name}</span>
+            {i < 9 && <span className="shrink-0 text-[10px] tabular-nums text-fg-subtle">{i + 1}</span>}
+          </button>
+        );
+      })}
+      <Tooltip label={t("pages.workspace.newSession")}>
+        <button onClick={() => openNewSession()} aria-label={t("pages.workspace.newSession")} className="my-1 flex w-8 shrink-0 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-accent [&>svg]:size-4">
+          <Plus />
+        </button>
+      </Tooltip>
+    </div>
+  );
+}
+
 const layouts: { id: Layout; icon: React.ReactNode; label: () => string }[] = [
   { id: "1", icon: <Square />, label: () => tr("pages.workspace.layoutSingle") },
   { id: "2", icon: <Columns2 />, label: () => tr("pages.workspace.layoutTwo") },
@@ -270,6 +322,7 @@ export function WorkspacePage() {
           </IconButton>
         </div>
       </div>
+      <SessionTabs />
       <div className="min-h-0 flex-1">
         {layout === "1" && <PaneView index={0} />}
         {layout === "2" && (

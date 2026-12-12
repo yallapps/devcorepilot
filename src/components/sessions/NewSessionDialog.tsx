@@ -7,6 +7,7 @@ import type { MemoryPreview, ProviderId, SecretInfo, SessionTemplate, ShellInfo,
 import { secretsFor } from "../SecretsSettings";
 import { AGENTS, basename, cn, providerMeta, samePath } from "../../lib/utils";
 import { useApp } from "../../stores/app";
+import { modeOf } from "../../lib/mode";
 import { ProviderMark } from "../badges";
 import { Button, Dialog, Input, Label, Select, Textarea } from "../ui";
 
@@ -38,7 +39,9 @@ export function NewSessionDialog() {
   useEffect(() => {
     if (!newSessionOpen) return;
     const installed = (p: ProviderId) => detections[p]?.installed;
-    setProvider(d.provider ?? AGENTS.find((p) => installed(p)) ?? "claude-code");
+    // Claude mode: Claude Code directly, no agent choice (an explicit default, e.g. a handoff, still wins).
+    const claudeMode = modeOf(useApp.getState().settings) === "claude";
+    setProvider(d.provider ?? (claudeMode ? "claude-code" : AGENTS.find((p) => installed(p)) ?? "claude-code"));
     setProjectId(d.projectId ?? projects[0]?.id ?? "");
     setWorktree(d.worktreePath ?? "");
     setName(d.name ?? "");
@@ -65,6 +68,8 @@ export function NewSessionDialog() {
     [sessions, cwd],
   );
   const isShell = provider === "shell";
+  // Claude mode: the agent is Claude Code, the picker is not shown.
+  const claudeOnly = useApp((s) => modeOf(s.settings) === "claude") && provider === "claude-code";
   const det = isShell ? undefined : detections[provider];
 
   // Plain terminals (B.5): shells installed on this computer.
@@ -205,6 +210,17 @@ export function NewSessionDialog() {
             </Select>
           </div>
         )}
+        {claudeOnly ? (
+          <div className="flex items-center gap-3 rounded-lg border border-accent/40 bg-accent-soft p-3">
+            <ProviderMark provider="claude-code" size={28} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium">Claude Code</div>
+              <div className={cn("truncate text-[11px]", det?.installed === false ? "text-danger" : "text-fg-subtle")}>
+                {det == null ? t("common.detecting") : det.installed ? `v${det.version}` : t("common.notInstalled")} · {t("sessions.new.claudeMode")}
+              </div>
+            </div>
+          </div>
+        ) : (
         <div>
           <Label>{t("sessions.new.agentOrTerminal")}</Label>
           <div className="grid grid-cols-3 gap-2">
@@ -254,6 +270,7 @@ export function NewSessionDialog() {
             </div>
           )}
         </div>
+        )}
 
         <div>
           <Label hint={<button className="text-accent hover:underline" onClick={addFolder}>{t("sessions.new.addFolder")}</button>}>{t("sessions.new.project")}</Label>

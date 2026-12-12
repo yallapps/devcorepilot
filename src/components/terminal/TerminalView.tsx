@@ -13,6 +13,21 @@ import { useApp } from "../../stores/app";
 import { Button, Input } from "../ui";
 import { TERMINAL_FONT_SETTING, terminalFontStack } from "../../lib/fonts";
 
+/** Loads the terminal font, then makes xterm measure it again (a change of value forces it). */
+export function applyFontWhenLoaded(term: Terminal, fontFamily: string, fontSize: number, refit: () => void) {
+  const fonts = typeof document !== "undefined" ? document.fonts : undefined;
+  if (!fonts?.load) return;
+  void fonts
+    .load(`${fontSize}px ${fontFamily}`)
+    .then(() => {
+      if (term.options.fontFamily !== fontFamily) return; // changed meanwhile
+      term.options.fontFamily = "monospace";
+      term.options.fontFamily = fontFamily;
+      refit();
+    })
+    .catch(() => {});
+}
+
 function themeFromCss(): ITheme {
   const css = getComputedStyle(document.documentElement);
   const v = (n: string) => css.getPropertyValue(n).trim();
@@ -95,6 +110,9 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     termRef.current = term;
     fitRef.current = fit;
     searchRef.current = search;
+    // The built-in font (JetBrains Mono) is a web font: xterm measures its cells when it opens, so
+    // re-apply the font once it is loaded, otherwise the terminal keeps the fallback font.
+    applyFontWhenLoaded(term, fontFamily, fontSize, () => fit.fit());
 
     // Clipboard: Ctrl/Cmd+Shift+C / V everywhere; Ctrl+C copies only when there is a selection.
     term.attachCustomKeyEventHandler((e) => {
@@ -157,6 +175,7 @@ export function TerminalView({ sessionId, live, focused, onFocus }: Props) {
     t.options.fontSize = fontSize;
     t.options.fontFamily = fontFamily;
     fitRef.current?.fit();
+    applyFontWhenLoaded(t, fontFamily, fontSize, () => fitRef.current?.fit());
   }, [theme, fontSize, fontFamily]);
 
   // Ended session opened in a fresh view: replay the output saved on disk (read-only).

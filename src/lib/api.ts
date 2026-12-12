@@ -184,6 +184,7 @@ export const api = {
 
   // sessions started outside DevCorePilot
   externalSessionsList: (limit?: number) => call<{ sessions: ExternalSession[]; warnings: string[] }>("external_sessions_list", { limit }),
+  externalRunning: () => call<{ sessions: ExternalSession[]; warnings: string[] }>("external_running"),
   externalSessionOpen: (open: {
     provider: ProviderId;
     providerSessionId: string;

@@ -24,6 +24,7 @@ import { useT } from "./i18n";
 import { LanguageSync } from "./i18n/LanguageSync";
 import { UpdateBanner } from "./components/UpdateBanner";
 import { OverlapWatcher } from "./components/git/Overlaps";
+import { terminalFontMigration } from "./lib/fonts";
 import { useApp } from "./stores/app";
 
 function Toaster() {
@@ -187,6 +188,12 @@ function Page() {
 
 export default function App() {
   const { booted, bootError, boot, upsertSession, route } = useApp();
+  // Redesign: the terminals move to the built-in font once (a saved 0.4.0 default only).
+  useEffect(() => {
+    if (!booted) return;
+    const st = useApp.getState();
+    for (const [k, v] of Object.entries(terminalFontMigration(st.settings))) void st.setSetting(k, v);
+  }, [booted]);
   const t = useT();
   useShortcuts();
 

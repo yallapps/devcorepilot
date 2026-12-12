@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useT } from "../i18n";
-import { DEFAULT_TERMINAL_FONT, installedMonoFonts, TERMINAL_FONT_SETTING, terminalFontStack } from "../lib/fonts";
+import { BUNDLED_FONT, DEFAULT_TERMINAL_FONT, installedMonoFonts, TERMINAL_FONT_SETTING, terminalFontStack } from "../lib/fonts";
 import { useApp } from "../stores/app";
 import { Select } from "./ui";
 
@@ -28,7 +28,7 @@ export function TerminalFontSetting() {
         >
           {options.map((f) => (
             <option key={f} value={f}>
-              {installed.includes(f) ? f : t("settings.terminal.fontMissing", { name: f })}
+              {f === BUNDLED_FONT ? t("settings.terminal.fontBundled") : installed.includes(f) ? f : t("settings.terminal.fontMissing", { name: f })}
             </option>
           ))}
         </Select>

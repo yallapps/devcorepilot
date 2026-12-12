@@ -11,6 +11,7 @@ import { ChangesDialog } from "../git/ChangesDialog";
 import { DiffDialog } from "../git/DiffDialog";
 import { WorktreeDialog } from "../git/WorktreeDialog";
 import { SessionOverlaps } from "../git/Overlaps";
+import { ClaudeCard } from "../sessions/ClaudeCard";
 import { SessionMenu, SessionPrimaryAction } from "../sessions/SessionActions";
 import { Button, EmptyState, IconButton, SectionTitle } from "../ui";
 
@@ -187,6 +188,8 @@ export function SessionDetails({ session }: { session: Session }) {
         </div>
         <SessionPrimaryAction session={session} />
       </div>
+
+      {session.provider === "claude-code" && <ClaudeCard session={session} />}
 
       {session.lastMessage && (
         <div className="rounded-md border border-border bg-panel-2 p-2.5 text-xs leading-relaxed text-fg-muted">

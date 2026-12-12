@@ -63,6 +63,7 @@ export default defineLocale(
     "pages.workspace.layoutTwo": "Two panels",
     "pages.workspace.layoutFour": "Four panels",
     "pages.workspace.title": "Workspace",
+    "pages.workspace.tabs": "Running sessions",
     "pages.workspace.hideDetails": "Hide details panel",
     "pages.workspace.showDetails": "Show details panel",
 
@@ -394,6 +395,7 @@ export default defineLocale(
     "pages.workspace.layoutTwo": "Deux panneaux",
     "pages.workspace.layoutFour": "Quatre panneaux",
     "pages.workspace.title": "Espace de travail",
+    "pages.workspace.tabs": "Sessions en cours",
     "pages.workspace.hideDetails": "Masquer le panneau de détails",
     "pages.workspace.showDetails": "Afficher le panneau de détails",
 

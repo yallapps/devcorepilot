@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Added
+- **Every agent session on this computer.** DevCorePilot now shows the Claude Code, Codex, Gemini CLI and OpenCode
+  sessions running anywhere on the machine, whatever started them (another session manager, Windows Terminal,
+  PowerShell, cmd, VS Code…): sidebar section "Elsewhere on this computer" and the history's "Outside DevCorePilot".
+  Claude's status comes from its documented `claude agents --json`; the other agents are read from the system's
+  process list (program, folder, start time, parent program), so their status is shown as unknown.
+- **Claude mode.** A switch (Claude | All agents) shows Claude Code only: sidebar, workspace tabs, new session
+  (Claude starts directly), search palette and history. A Claude panel in the session details shows the 5-hour and
+  7-day quotas and the context used (measured) and the cost (estimated).
+- **Session tabs** above the workspace panes, in the sidebar's order; Alt+1…9 opens a running session.
+
+### Changed
+- **Redesign.** Black and electric blue only, in dark and light mode (no more orange or violet; agents are told
+  apart by their letter); JetBrains Mono, now built in, for the whole interface and the terminals. New sidebar:
+  new session, search (Ctrl+K), filters by measured status with counts, running sessions grouped by project with
+  number, agent, status, worktree and age, quotas, and a row of icons (workspace, projects, history, prompts,
+  memory, settings). The dashboard, usage and agent pages left the sidebar and stay one search away (Ctrl+K).
+
 ## 0.4.0 — 2026-12-01 (preview, Windows and Linux)
 
 ### Added

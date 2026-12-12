@@ -441,10 +441,15 @@ export interface ExternalSession {
   pid: number | null;
   kind: string | null;
   status: string | null;
-  /** "documented" = CLI output; "best-effort" = read from the provider's files. */
-  confidence: "documented" | "best-effort";
+  /**
+   * "documented" = CLI output; "best-effort" = read from the provider's files; "process" = seen in
+   * the operating system's process list (running, status unknown).
+   */
+  confidence: "documented" | "best-effort" | "process";
   source: string;
   projectId: string | null;
+  /** Program that started it (Claude Sessions Manager, Windows Terminal, PowerShell…), from the process list. */
+  launcher: string | null;
 }
 
 export interface UsageReport {

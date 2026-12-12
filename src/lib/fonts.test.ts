@@ -12,3 +12,13 @@ describe("terminal font", () => {
     }
   });
 });
+
+describe("terminal font migration (redesign)", () => {
+  it("moves a saved 0.4.0 default to the built-in font once, keeps any other choice", async () => {
+    const { terminalFontMigration, BUNDLED_FONT, FONT_MIGRATED_SETTING } = await import("./fonts");
+    expect(terminalFontMigration({ "terminal.fontFamily": "Cascadia Mono" })).toEqual({ [FONT_MIGRATED_SETTING]: true, "terminal.fontFamily": BUNDLED_FONT });
+    expect(terminalFontMigration({ "terminal.fontFamily": "Consolas" })).toEqual({ [FONT_MIGRATED_SETTING]: true });
+    expect(terminalFontMigration({})).toEqual({ [FONT_MIGRATED_SETTING]: true });
+    expect(terminalFontMigration({ "terminal.fontFamily": "Cascadia Mono", [FONT_MIGRATED_SETTING]: true })).toEqual({});
+  });
+});
