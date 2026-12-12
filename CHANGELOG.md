@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-12 (preview, Windows and Linux)
 
 ### Added
 - **What Claude asks permission for, without opening the terminal.** A session waiting for an approval shows the tool
