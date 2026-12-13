@@ -291,6 +291,14 @@ impl RemoteBackend {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (tx, rx) = mpsc::channel();
         self.pending.lock().insert(id, tx);
+        // The reader marks the connection dead, then drops every pending request. Registered
+        // after that, this one would wait the whole timeout for an answer that cannot come.
+        if !self.is_connected() {
+            self.pending.lock().remove(&id);
+            return Err(AppError::Process(
+                "the session host is not reachable".into(),
+            ));
+        }
         if let Err(e) = write_json(&mut *self.writer.lock(), REQUEST, &Request { id, op }) {
             self.pending.lock().remove(&id);
             return Err(AppError::Process(format!("session host: {e}")));
@@ -399,10 +407,17 @@ impl PtyBackend for RemoteBackend {
     }
 
     fn live(&self) -> Vec<LiveSession> {
+        self.live_checked().unwrap_or_default()
+    }
+
+    fn connected(&self) -> bool {
+        self.is_connected()
+    }
+
+    fn live_checked(&self) -> Option<Vec<LiveSession>> {
         self.request(Op::List)
             .ok()
             .and_then(|v| serde_json::from_value(v).ok())
-            .unwrap_or_default()
     }
 }
 

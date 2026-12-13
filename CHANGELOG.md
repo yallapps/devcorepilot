@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+- Discarding, staging or unstaging a file whose name holds `*`, `?`, `[` or a leading `:` no longer affects other
+  files, and its diff shows that file only (names were read by git as patterns).
+- A prompt queued for the end of a turn is marked sent only once the agent got it; when the reply could not reach the
+  agent in time it stays in the queue instead of disappearing.
+- Losing the session host connection twice within 30 s no longer records the running sessions as failed: they are
+  kept and the connection is taken back once the window has passed.
+- A still-running OpenCode, Gemini CLI or terminal session is recognised after a restart (it could be started twice),
+  and a process ID reused by an unrelated program no longer blocks a resume: a session's process must have started
+  with the session, so "Terminate" never ends another program (the Claude desktop app, your own terminal).
+- A prompt delivered at a turn end is never run twice: it is marked sent before it leaves and put back in the queue
+  only if the agent did not get it. It is no longer given to a Codex helper thread sharing the session's hooks;
+  after Codex `/new`, queued prompts are sent by hand. A turn end and "Send next" at the same moment send it once.
+- Two DevCorePilot windows no longer take the session host from each other in a loop: the window that lost it twice
+  leaves it to the other one (restart it to take the host back). A session reattached after a restart keeps its start time, so its running agent is still recognised and
+  never started a second time, whatever its executable name.
+- A database error while starting a session no longer leaves it "already running" until the app restarts.
+- Removing a worktree on Windows forgets it properly: a worktree created again at the same place no longer proposes
+  the old base branch for its merge.
+- An agent whose launcher is a `.cmd` script in a folder with a space or parentheses starts correctly with a session
+  name or a prompt holding spaces; so do listing Claude sessions, stopping one running elsewhere and the version check.
+
 ## 0.6.0 — 2026-12-12 (preview, Windows and Linux)
 
 ### Added

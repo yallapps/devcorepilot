@@ -105,12 +105,12 @@ fn take_over(st: &AppState, s: &ExternalSession) -> AppResult<()> {
             cfg.custom_path.as_deref(),
         )
         .map_err(AppError::Provider)?;
-        let (program, prefix) = detect::spawn_target(&exe);
+        let (program, prefix, launcher) = detect::launch_target(&exe);
         let mut cmd = std::process::Command::new(&program);
         cmd.args(prefix.iter())
             .args(["stop", &s.provider_session_id])
             .env_clear()
-            .envs(crate::session::agent_environment(&[]))
+            .envs(crate::session::agent_environment(&launcher))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null());

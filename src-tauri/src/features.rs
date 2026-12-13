@@ -263,6 +263,15 @@ pub fn queue_next_for_turn_end(
     )
     .optional()?)
 }
+
+/// Back to the queue: a prompt marked sent at a turn end that did not reach the agent.
+pub fn queue_requeue(c: &Connection, id: &str) -> AppResult<()> {
+    c.execute(
+        "UPDATE prompt_queue_items SET status = 'pending', sent_at = NULL WHERE id = ?1 AND status = 'sent'",
+        [id],
+    )?;
+    Ok(())
+}
 pub fn queue_next(c: &Connection, session_id: &str) -> AppResult<Option<QueueItem>> {
     Ok(c.query_row(
         "SELECT * FROM prompt_queue_items WHERE session_id = ?1 AND status = 'pending' ORDER BY position, created_at LIMIT 1",
@@ -272,12 +281,13 @@ pub fn queue_next(c: &Connection, session_id: &str) -> AppResult<Option<QueueIte
     .optional()?)
 }
 
-pub fn queue_mark_sent(c: &Connection, id: &str) -> AppResult<()> {
-    c.execute(
-        "UPDATE prompt_queue_items SET status = 'sent', sent_at = ?2 WHERE id = ?1",
+/// Claims a pending prompt for sending: `false` if it was no longer pending (already taken by a
+/// turn end or a "Send next" running at the same time), so it is sent once.
+pub fn queue_mark_sent(c: &Connection, id: &str) -> AppResult<bool> {
+    Ok(c.execute(
+        "UPDATE prompt_queue_items SET status = 'sent', sent_at = ?2 WHERE id = ?1 AND status = 'pending'",
         params![id, now()],
-    )?;
-    Ok(())
+    )? == 1)
 }
 
 // ───────────── Project memory ─────────────
@@ -564,7 +574,8 @@ mod tests {
             let b = queue_add(c, "s", "second")?;
             queue_reorder(c, "s", &[b.id.clone(), a.id.clone()])?;
             assert_eq!(queue_next(c, "s")?.unwrap().body, "second");
-            queue_mark_sent(c, &b.id)?;
+            assert!(queue_mark_sent(c, &b.id)?);
+            assert!(!queue_mark_sent(c, &b.id)?, "claimed once");
             assert!(
                 queue_update(c, &b.id, "edit").is_err(),
                 "sent prompts are immutable"

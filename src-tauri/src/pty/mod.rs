@@ -116,6 +116,15 @@ pub trait PtyBackend: Send + Sync {
     fn detach(&self, id: &str, sub: u64);
     /// Sessions currently owned by the backend.
     fn live(&self) -> Vec<LiveSession>;
+    /// Like [`live`](Self::live), but `None` when the backend could not answer (connection gone):
+    /// an unknown list, not an empty one.
+    fn live_checked(&self) -> Option<Vec<LiveSession>> {
+        Some(self.live())
+    }
+    /// Whether the backend can still be used (a host connection can be lost or taken).
+    fn connected(&self) -> bool {
+        true
+    }
 }
 
 /// Session ids are UUIDs; anything else is refused before it can reach a file path.
@@ -225,20 +234,32 @@ impl LocalBackend {
     pub fn start_hook_server(self: &Arc<Self>, relay_executable: PathBuf) -> std::io::Result<()> {
         let weak = Arc::downgrade(self);
         let server = HookServer::start(Arc::new(move |mut msg: HookMessage| {
-            let me = weak.upgrade()?;
-            // Turn-end delivery (TD-023): ask the responder first, then report the event with
-            // the delivered text attached so the manager records it consistently.
+            let Some(me) = weak.upgrade() else {
+                return None.into();
+            };
+            // Turn-end delivery (TD-023): ask the responder first; the event is reported once the
+            // reply was written, with the text attached only if it reached the waiting relay, so
+            // the manager records what the agent really got.
             let responder = me.responder.lock().clone();
+            let asked = std::time::Instant::now();
             let reply = if msg.want_reply {
                 responder.and_then(|r| r(&msg))
             } else {
                 None
-            };
-            if let (Some(text), Some(obj)) = (&reply, msg.payload.as_object_mut()) {
-                obj.insert(DELIVERED_KEY.into(), serde_json::json!(text));
             }
-            me.emit(BackendEvent::Hook { message: msg });
-            reply
+            .filter(|_| asked.elapsed() <= crate::hooks::REPLY_DEADLINE);
+            let sent = reply.clone();
+            crate::hooks::HookAnswer {
+                reply,
+                then: Some(Box::new(move |delivered| {
+                    if let (true, Some(text), Some(obj)) =
+                        (delivered, sent, msg.payload.as_object_mut())
+                    {
+                        obj.insert(DELIVERED_KEY.into(), serde_json::json!(text));
+                    }
+                    me.emit(BackendEvent::Hook { message: msg });
+                })),
+            }
         }))?;
         *self.hook.lock() = Some(HookEndpoint {
             relay_executable,

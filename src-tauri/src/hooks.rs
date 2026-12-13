@@ -58,11 +58,28 @@ pub struct HookMessage {
     pub want_reply: bool,
 }
 
-/// Handles a hook message; the returned text is sent back when the relay asked for a reply.
-pub type HookHandler = Arc<dyn Fn(HookMessage) -> Option<String> + Send + Sync>;
+/// What a hook handler answers: the text sent back when the relay asked for a reply, and what to
+/// do once it was written. `then` gets `true` only when the reply went out while the relay was
+/// still waiting for it.
+pub struct HookAnswer {
+    pub reply: Option<String>,
+    pub then: Option<Box<dyn FnOnce(bool) + Send>>,
+}
+
+impl From<Option<String>> for HookAnswer {
+    fn from(reply: Option<String>) -> Self {
+        Self { reply, then: None }
+    }
+}
+
+/// Handles a hook message (see [`HookAnswer`]).
+pub type HookHandler = Arc<dyn Fn(HookMessage) -> HookAnswer + Send + Sync>;
 
 /// How long the relay waits for a turn-end reply before letting the agent stop normally.
 pub const REPLY_TIMEOUT: Duration = Duration::from_secs(4);
+/// A turn-end reply found later than this is not sent (and not recorded as delivered): the relay,
+/// waiting at most [`REPLY_TIMEOUT`], might no longer be there to receive it.
+pub const REPLY_DEADLINE: Duration = Duration::from_millis(2500);
 
 pub struct HookServer {
     pub port: u16,
@@ -107,12 +124,24 @@ impl HookServer {
                         if let Some(msg) = read_message(stream) {
                             let expected = session_token(&secret, &msg.session);
                             if constant_time_eq(msg.token.as_bytes(), expected.as_bytes()) {
+                                let received = std::time::Instant::now();
                                 let want = msg.want_reply;
-                                let reply = handler(msg);
+                                let HookAnswer { mut reply, then } = handler(msg);
+                                let mut delivered = false;
                                 if want {
+                                    // Too late (a second of margin under the relay's own wait):
+                                    // not sent at all, so what is sent and what is recorded agree.
+                                    if received.elapsed() + Duration::from_secs(1) >= REPLY_TIMEOUT
+                                    {
+                                        reply = None;
+                                    }
                                     let line =
                                         serde_json::json!({ "block": reply }).to_string() + "\n";
-                                    let _ = writer.write_all(line.as_bytes());
+                                    delivered = writer.write_all(line.as_bytes()).is_ok()
+                                        && reply.is_some();
+                                }
+                                if let Some(then) = then {
+                                    then(delivered);
                                 }
                             } else {
                                 log::warn!("hook message rejected: bad token");
@@ -406,7 +435,7 @@ mod tests {
         let tx = parking_lot::Mutex::new(tx);
         let server = HookServer::start(Arc::new(move |m: HookMessage| {
             let _ = tx.lock().send(m.session);
-            None
+            None.into()
         }))
         .unwrap();
         let send = |token: &str, session: &str| {
@@ -442,7 +471,9 @@ mod tests {
     #[test]
     fn server_replies_when_the_relay_waits_for_turn_end_delivery() {
         let server = HookServer::start(Arc::new(|m: HookMessage| {
-            (m.payload["hook_event_name"] == "Stop").then(|| "next prompt".to_string())
+            (m.payload["hook_event_name"] == "Stop")
+                .then(|| "next prompt".to_string())
+                .into()
         }))
         .unwrap();
         let ask = |event: &str| {

@@ -160,17 +160,51 @@ pub fn is_cmd_fallback(prefix: &[String]) -> bool {
     prefix.len() == 3 && prefix[0] == "/d" && prefix[1] == "/c"
 }
 
+/// Variable holding the quoted `.cmd` launcher for the `cmd.exe` fallback.
+pub const CMD_LAUNCHER_VAR: &str = "DEVCOREPILOT_CMD_LAUNCHER";
+
+/// For the `cmd.exe` fallback, refer to the launcher as `%DEVCOREPILOT_CMD_LAUNCHER%` and return
+/// that variable, holding the launcher in quotes. When the text after `/c` starts with a quote
+/// (a launcher path with a space) and holds more quotes (an argument with a space, such as the
+/// session name), `cmd.exe` removes the first and the last quote and runs a broken command;
+/// starting with `%`, it keeps every quote, and the variable is expanded once (its `&`, `%` or
+/// `^` stay inside the quotes). Paths cannot contain `"` on Windows.
+pub fn cmd_launcher_env(prefix: &mut [String]) -> Option<(String, String)> {
+    if !is_cmd_fallback(prefix) {
+        return None;
+    }
+    let launcher = std::mem::replace(&mut prefix[2], format!("%{CMD_LAUNCHER_VAR}%"));
+    Some((CMD_LAUNCHER_VAR.to_string(), format!("\"{launcher}\"")))
+}
+
 /// `cmd.exe` does not follow the usual argument quoting: text with these characters could be
 /// read as commands. Arguments going through the fallback must not contain them (B.7); the
 /// launch is refused instead (prompts and memory text can contain anything).
 pub fn check_cmd_safe(args: &[String]) -> Result<(), String> {
-    const UNSAFE: &[char] = &['"', '&', '|', '<', '>', '^', '%', '!', '\r', '\n'];
+    if args.iter().any(|a| a.contains('"')) {
+        return Err(CMD_UNSAFE.into());
+    }
+    check_cmd_internal(args)
+}
+
+const CMD_UNSAFE: &str = "this agent's launcher is a .cmd script DevCorePilot cannot run directly, and the prompt or options contain characters cmd.exe would interpret (\" & | < > ^ % ! or a line break). Set the agent's real executable in Settings › Agents, or remove those characters";
+
+/// For DevCorePilot's own fixed arguments (JSON settings, a schema): a `"` only switches
+/// cmd.exe's quoting on and off, which matters only around the characters refused here.
+pub fn check_cmd_internal(args: &[String]) -> Result<(), String> {
+    const UNSAFE: &[char] = &['&', '|', '<', '>', '^', '%', '!', '\r', '\n'];
     if args.iter().any(|a| a.contains(UNSAFE)) {
-        return Err(
-            "this agent's launcher is a .cmd script DevCorePilot cannot run directly, and the prompt or options contain characters cmd.exe would interpret (\" & | < > ^ % ! or a line break). Set the agent's real executable in Settings › Agents, or remove those characters".into(),
-        );
+        return Err(CMD_UNSAFE.into());
     }
     Ok(())
+}
+
+/// [`spawn_target`] plus the environment the `cmd.exe` fallback needs ([`cmd_launcher_env`]):
+/// every way of running an agent goes through this.
+pub fn launch_target(exe: &Path) -> (PathBuf, Vec<String>, Vec<(String, String)>) {
+    let (program, mut prefix) = spawn_target(exe);
+    let env = cmd_launcher_env(&mut prefix).into_iter().collect();
+    (program, prefix, env)
 }
 
 /// npm shim of a package whose bin is a native executable (e.g. `opencode-ai`):
@@ -193,10 +227,11 @@ pub fn parse_native_shim(shim: &Path) -> Option<PathBuf> {
 
 /// Run `<exe> --version` with a timeout.
 pub fn probe_version(exe: &Path) -> Result<String, String> {
-    let (program, mut args) = spawn_target(exe);
+    let (program, mut args, env) = launch_target(exe);
     args.push("--version".into());
     let mut cmd = Command::new(&program);
     cmd.args(&args)
+        .envs(env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -327,6 +362,72 @@ mod tests {
             parse_native_shim(&shim).is_none(),
             "node.exe is not the target"
         );
+    }
+
+    /// A launcher in a folder with a space, an argument with a space (the default session name):
+    /// the agent receives every argument intact.
+    #[cfg(windows)]
+    #[test]
+    fn cmd_fallback_keeps_quotes_with_a_spaced_launcher_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("Program Files & Co");
+        std::fs::create_dir(&folder).unwrap();
+        let shim = folder.join("agent.cmd");
+        std::fs::write(
+            &shim,
+            "@echo off\r\n>\"%~dp0out.txt\" echo [%~1] [%~2] [%~3]\r\n",
+        )
+        .unwrap();
+        let run = |with_var: bool| {
+            let _ = std::fs::remove_file(folder.join("out.txt"));
+            let (program, mut prefix) = spawn_target(&shim);
+            assert!(is_cmd_fallback(&prefix));
+            let env: Vec<(String, String)> = if with_var {
+                cmd_launcher_env(&mut prefix).into_iter().collect()
+            } else {
+                Vec::new()
+            };
+            let args = ["--name", "Claude Code web", "--resume"];
+            let status = std::process::Command::new(program)
+                .args(prefix.iter().map(String::as_str).chain(args))
+                .envs(env)
+                .status()
+                .unwrap();
+            (
+                status.success(),
+                std::fs::read_to_string(folder.join("out.txt")).unwrap_or_default(),
+            )
+        };
+        let (ok, out) = run(true);
+        assert!(ok, "{out}");
+        assert_eq!(out.trim(), "[--name] [Claude Code web] [--resume]");
+        // What happened before: cmd.exe removed the first and last quote and ran "C:\...\Program".
+        let (_, before) = run(false);
+        assert_ne!(before.trim(), "[--name] [Claude Code web] [--resume]");
+    }
+
+    #[test]
+    fn every_launch_of_a_cmd_script_gets_the_launcher_variable() {
+        let dir = tempfile::tempdir().unwrap();
+        let shim = dir.path().join("agent.cmd");
+        std::fs::write(&shim, "@echo off\r\nrem not an npm shim\r\n").unwrap();
+        let (_, prefix, env) = launch_target(&shim);
+        assert_eq!(prefix[2], format!("%{CMD_LAUNCHER_VAR}%"));
+        assert_eq!(
+            env,
+            vec![(
+                CMD_LAUNCHER_VAR.to_string(),
+                format!("\"{}\"", shim.display())
+            )]
+        );
+        let exe = dir.path().join("agent.exe");
+        let (program, prefix, env) = launch_target(&exe);
+        assert_eq!((program, prefix.len(), env.len()), (exe, 0, 0));
+        // DevCorePilot's own JSON arguments may hold quotes; user text may not.
+        let json = vec![r#"{"disableAllHooks":true}"#.to_string()];
+        assert!(check_cmd_internal(&json).is_ok());
+        assert!(check_cmd_safe(&json).is_err());
+        assert!(check_cmd_internal(&["a & b".to_string()]).is_err());
     }
 
     #[test]

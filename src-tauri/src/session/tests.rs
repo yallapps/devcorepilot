@@ -458,6 +458,247 @@ fn scheduled_prompts_are_queued_and_never_typed() {
 }
 
 #[test]
+fn a_database_error_at_launch_does_not_leave_the_session_running() {
+    let (mgr, _sink, dir) = setup("exit 0");
+    mgr.db
+        .with(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER no_start BEFORE UPDATE OF status ON sessions
+                 WHEN NEW.status = 'starting' BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    assert!(mgr.create(req(dir.path())).is_err());
+    let id: String = mgr
+        .db
+        .with(|c| Ok(c.query_row("SELECT id FROM sessions", [], |r| r.get(0))?))
+        .unwrap();
+    // Not "already running" until a restart: it can be deleted or started again.
+    assert!(!mgr.is_running(&id), "not registered as running");
+}
+
+#[test]
+fn a_database_error_after_the_process_started_is_not_a_launch_failure() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    // Recording the PID fails once the process runs.
+    mgr.db
+        .with(|c| {
+            c.execute_batch(
+                "CREATE TRIGGER no_pid BEFORE UPDATE OF pid ON sessions
+                 WHEN NEW.pid IS NOT NULL BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let rec = mgr.create(req(dir.path())).unwrap();
+    assert!(mgr.is_running(&rec.id));
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert!(r.ended_at.is_none(), "not recorded as failed: {r:?}");
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+}
+
+#[test]
+fn a_reused_pid_does_not_block_resume_but_a_live_agent_does() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    mgr.db
+        .with(|c| repo::session_set_provider_id(c, &rec.id, "thread-pid"))
+        .unwrap();
+    // A process of the same kind still alive: the session may still be running there.
+    #[cfg(windows)]
+    let mut agent = std::process::Command::new("cmd")
+        .args(["/c", "ping -n 30 127.0.0.1 >NUL"])
+        .spawn()
+        .unwrap();
+    #[cfg(not(windows))]
+    // `; true` keeps the shell itself running (a lone last command would replace it).
+    let mut agent = std::process::Command::new("sh")
+        .args(["-c", "sleep 30; true"])
+        .spawn()
+        .unwrap();
+    mgr.db
+        .with(|c| repo::session_mark_started(c, &rec.id, Some(agent.id())))
+        .unwrap();
+    let err = mgr.resume(&rec.id, None, None).unwrap_err().to_string();
+    assert!(err.contains("orphaned process"), "{err}");
+    let _ = agent.kill();
+    let _ = agent.wait();
+    // The recorded PID now belongs to a program started long after the session (after a
+    // reboot): this test binary, for a session started the day before.
+    mgr.db
+        .with(|c| {
+            repo::session_mark_started(c, &rec.id, Some(std::process::id()))?;
+            c.execute(
+                "UPDATE sessions SET started_at = ?2 WHERE id = ?1",
+                rusqlite::params![
+                    rec.id,
+                    (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339()
+                ],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let resumed = mgr.resume(&rec.id, None, None).unwrap();
+    assert!(mgr.is_running(&resumed.id));
+    mgr.stop_all();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+}
+
+#[test]
+fn an_undelivered_offer_is_requeued_only_by_its_own_turn_end() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    let stop = || HookMessage {
+        token: String::new(),
+        session: rec.id.clone(),
+        provider: "claude-code".into(),
+        payload: serde_json::json!({ "hook_event_name": "Stop" }),
+        want_reply: true,
+    };
+    let status = || {
+        mgr.db
+            .with(|c| crate::features::queue_list(c, &rec.id))
+            .unwrap()[0]
+            .status
+            .clone()
+    };
+    mgr.db
+        .with(|c| crate::features::queue_add_auto(c, &rec.id, "one"))
+        .unwrap();
+    // Its own Stop event comes back without the text (the reply was dropped): back in the queue.
+    assert!(mgr.turn_end_reply(&stop()).is_some());
+    assert_eq!(status(), "sent");
+    mgr.handle_hook(stop());
+    assert_eq!(status(), "pending");
+    // Offered again; its Stop event was seen by another window. A much later Stop does not
+    // requeue it (the agent may have run it).
+    assert!(mgr.turn_end_reply(&stop()).is_some());
+    if let Some(d) = mgr.deliveries.lock().get_mut(&rec.id) {
+        d.3 = std::time::Instant::now() - Duration::from_secs(600);
+    }
+    mgr.handle_hook(stop());
+    assert_eq!(status(), "sent");
+    mgr.stop(&rec.id).unwrap();
+}
+
+#[test]
+fn an_orphan_with_any_executable_name_is_terminated() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.stop(&rec.id).unwrap();
+    assert!(wait_until(|| !mgr.is_running(&rec.id)));
+    // An agent set in Settings › Agents with an unusual name, left by a crash.
+    #[cfg(windows)]
+    let mut agent = std::process::Command::new("ping")
+        .args(["-n", "30", "127.0.0.1"])
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    #[cfg(not(windows))]
+    let mut agent = std::process::Command::new("sleep")
+        .arg("30")
+        .spawn()
+        .unwrap();
+    mgr.db
+        .with(|c| repo::session_mark_started(c, &rec.id, Some(agent.id())))
+        .unwrap();
+    assert!(mgr.resume(&rec.id, None, None).is_err());
+    mgr.kill_orphan(&rec.id).unwrap();
+    assert!(
+        wait_until(|| agent.try_wait().ok().flatten().is_some()),
+        "terminated"
+    );
+}
+
+#[test]
+fn a_queued_prompt_is_offered_once_to_the_conversation_the_user_follows() {
+    let long = if cfg!(windows) {
+        "ping -n 30 127.0.0.1 >NUL"
+    } else {
+        "sleep 30"
+    };
+    let (mgr, _sink, dir) = setup(long);
+    let rec = mgr.create(req(dir.path())).unwrap();
+    mgr.db
+        .with(|c| repo::session_set_provider_id(c, &rec.id, "thread-main"))
+        .unwrap();
+    let stop = |thread: &str, delivered: Option<&str>| {
+        let mut payload = serde_json::json!({ "hook_event_name": "Stop", "session_id": thread });
+        if let Some(t) = delivered {
+            payload[crate::pty::DELIVERED_KEY] = serde_json::json!(t);
+        }
+        HookMessage {
+            token: String::new(),
+            session: rec.id.clone(),
+            provider: "codex".into(),
+            payload,
+            want_reply: true,
+        }
+    };
+    mgr.db
+        .with(|c| crate::features::queue_add_auto(c, &rec.id, "only one"))
+        .unwrap();
+    // A helper thread sharing the session's hooks never gets the user's queued prompt.
+    assert_eq!(mgr.turn_end_reply(&stop("thread-helper", None)), None);
+    // The prompt is marked sent before it leaves: if that cannot be written, nothing is offered.
+    let set_trigger = |on: bool| {
+        mgr.db
+            .with(|c| {
+                c.execute_batch(if on {
+                    "CREATE TRIGGER no_sent BEFORE UPDATE OF status ON prompt_queue_items
+                     WHEN NEW.status = 'sent' BEGIN SELECT RAISE(ABORT, 'disk full'); END;"
+                } else {
+                    "DROP TRIGGER no_sent;"
+                })?;
+                Ok(())
+            })
+            .unwrap()
+    };
+    set_trigger(true);
+    assert_eq!(mgr.turn_end_reply(&stop("thread-main", None)), None);
+    set_trigger(false);
+    let reply = mgr.turn_end_reply(&stop("thread-main", None)).unwrap();
+    // A helper thread's Stop in between does not settle the main thread's offer.
+    mgr.handle_hook(stop("thread-helper", None));
+    mgr.handle_hook(stop("thread-main", Some(&reply)));
+    assert_eq!(
+        mgr.turn_end_reply(&stop("thread-main", None)),
+        None,
+        "never offered a second time"
+    );
+    let items = mgr
+        .db
+        .with(|c| crate::features::queue_list(c, &rec.id))
+        .unwrap();
+    assert!(items.iter().all(|q| q.status == "sent"), "{items:?}");
+    mgr.stop(&rec.id).unwrap();
+}
+
+#[test]
 fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     let long = if cfg!(windows) {
         "ping -n 30 127.0.0.1 >NUL"
@@ -490,8 +731,30 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     mgr.db
         .with(|c| crate::features::queue_add_auto(c, &rec.id, "flagged one"))
         .unwrap();
+    // The Stop event that follows says whether the relay got it (the text is attached).
+    let delivered = |text: &str| {
+        let mut m = stop(serde_json::json!({}));
+        m.payload[crate::pty::DELIVERED_KEY] = serde_json::json!(text);
+        m
+    };
+    let sent = |body: &str| {
+        mgr.db
+            .with(|c| crate::features::queue_list(c, &rec.id))
+            .unwrap()
+            .into_iter()
+            .any(|q| q.body == body && q.status == "sent")
+    };
     let reply = mgr.turn_end_reply(&stop(serde_json::json!({}))).unwrap();
     assert!(reply.ends_with("flagged one"));
+    // The reply was dropped on its way (Stop without it): still queued, offered again.
+    mgr.handle_hook(stop(serde_json::json!({})));
+    assert!(!sent("flagged one"));
+    assert_eq!(
+        mgr.turn_end_reply(&stop(serde_json::json!({}))).as_deref(),
+        Some(reply.as_str())
+    );
+    mgr.handle_hook(delivered(&reply));
+    assert!(sent("flagged one"));
     assert_eq!(mgr.turn_end_reply(&stop(serde_json::json!({}))), None);
     // With turn-end delivery on for the session, any pending prompt goes.
     mgr.db
@@ -503,11 +766,9 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             )
         })
         .unwrap();
-    assert!(
-        mgr.turn_end_reply(&stop(serde_json::json!({})))
-            .unwrap()
-            .ends_with("manual one")
-    );
+    let reply = mgr.turn_end_reply(&stop(serde_json::json!({}))).unwrap();
+    assert!(reply.ends_with("manual one"));
+    mgr.handle_hook(delivered(&reply));
     // Subagent stops, other events and providers without a usable Stop hook never deliver.
     mgr.db
         .with(|c| crate::features::queue_add_auto(c, &rec.id, "later"))
@@ -522,7 +783,18 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
     // Codex (hooks installed and trusted by the user) gets the same delivery.
     let mut codex = stop(serde_json::json!({}));
     codex.provider = "codex".into();
-    assert!(mgr.turn_end_reply(&codex).unwrap().ends_with("later"));
+    let later = mgr.turn_end_reply(&codex).unwrap();
+    assert!(later.ends_with("later"));
+
+    // The Stop event that carried a delivery keeps the session Working, without a "done" popup.
+    let notes_before = sink.notes.lock().len();
+    mgr.handle_hook(delivered(&later));
+    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
+    assert_eq!(
+        (r.status.as_str(), r.status_confidence.as_str()),
+        ("working", "measured")
+    );
+    assert_eq!(sink.notes.lock().len(), notes_before);
     let events = mgr
         .db
         .with(|c| repo::event_list(c, Some(&rec.id), 20))
@@ -534,18 +806,6 @@ fn turn_end_delivery_picks_flagged_prompts_and_keeps_the_session_working() {
             .count(),
         3
     );
-
-    // The Stop event that carried a delivery keeps the session Working, without a "done" popup.
-    let notes_before = sink.notes.lock().len();
-    let mut delivered = stop(serde_json::json!({}));
-    delivered.payload[crate::pty::DELIVERED_KEY] = serde_json::json!("later");
-    mgr.handle_hook(delivered);
-    let r = mgr.db.with(|c| repo::session_get(c, &rec.id)).unwrap();
-    assert_eq!(
-        (r.status.as_str(), r.status_confidence.as_str()),
-        ("working", "measured")
-    );
-    assert_eq!(sink.notes.lock().len(), notes_before);
     mgr.stop(&rec.id).unwrap();
 }
 

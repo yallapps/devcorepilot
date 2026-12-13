@@ -118,9 +118,15 @@ pub async fn queue_send_next(
         let Some(item) = st.db.with(|c| features::queue_next(c, &session_id))? else {
             return Ok(None);
         };
-        st.sessions.submit_prompt(&session_id, &item.body)?;
+        // Claimed before it is typed: a turn end at the same moment cannot send it too.
+        if !st.db.with(|c| features::queue_mark_sent(c, &item.id))? {
+            return Ok(None);
+        }
+        if let Err(e) = st.sessions.submit_prompt(&session_id, &item.body) {
+            let _ = st.db.with(|c| features::queue_requeue(c, &item.id));
+            return Err(e);
+        }
         st.db.with(|c| {
-            features::queue_mark_sent(c, &item.id)?;
             repo::event_insert(
                 c,
                 &session_id,

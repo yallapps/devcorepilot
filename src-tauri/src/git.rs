@@ -182,7 +182,7 @@ pub fn parse_status(out: &str) -> GitStatus {
 }
 
 pub fn diff(repo: &Path, file: Option<&str>, staged: bool) -> AppResult<String> {
-    let mut args = vec!["diff", "--no-color", "--no-ext-diff"];
+    let mut args = vec![LITERAL, "diff", "--no-color", "--no-ext-diff"];
     if staged {
         args.push("--cached");
     }
@@ -350,22 +350,29 @@ pub fn worktree_add(
     git(repo, &args).map(|_| ())
 }
 
+/// The same path written two ways (`\` or `/`, a trailing separator, `\\?\`, letter case on
+/// Windows), without touching the disk.
+pub fn same_spelling(a: &str, b: &str) -> bool {
+    spelled(a) == spelled(b)
+}
+
+fn spelled(s: &str) -> String {
+    let s = s.replace('\\', "/");
+    let s = s.trim_end_matches('/');
+    let s = s.strip_prefix("//?/").unwrap_or(s);
+    if cfg!(windows) {
+        s.to_lowercase()
+    } else {
+        s.to_string()
+    }
+}
+
 /// Whether two paths name the same folder. Spelling first (separators, trailing slash, case on
 /// Windows), then the real location on disk: git reports resolved paths, while the same folder can
 /// be reached through a symlink (macOS `/var` → `/private/var`) or an 8.3 short name on Windows
 /// (`C:\Users\RUNNER~1`).
 pub fn same_location(a: &str, b: &str) -> bool {
-    fn spelled(s: &str) -> String {
-        let s = s.replace('\\', "/");
-        let s = s.trim_end_matches('/');
-        let s = s.strip_prefix("//?/").unwrap_or(s);
-        if cfg!(windows) {
-            s.to_lowercase()
-        } else {
-            s.to_string()
-        }
-    }
-    if spelled(a) == spelled(b) {
+    if same_spelling(a, b) {
         return true;
     }
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
@@ -476,10 +483,14 @@ pub fn untracked_diff(repo: &Path, file: &str) -> AppResult<String> {
     Ok(out)
 }
 
+/// File names the user picked are passed as they are: `*`, `?`, `[` or a leading `:` in a name
+/// must not widen the command to other files.
+const LITERAL: &str = "--literal-pathspecs";
+
 /// `git add -- <paths>` (files the user selected).
 pub fn stage(repo: &Path, paths: &[String]) -> AppResult<()> {
     validate_paths(paths)?;
-    let mut args = vec!["add", "--"];
+    let mut args = vec![LITERAL, "add", "--"];
     args.extend(paths.iter().map(String::as_str));
     git(repo, &args).map(|_| ())
 }
@@ -488,9 +499,9 @@ pub fn stage(repo: &Path, paths: &[String]) -> AppResult<()> {
 pub fn unstage(repo: &Path, paths: &[String]) -> AppResult<()> {
     validate_paths(paths)?;
     let mut args = if has_head(repo) {
-        vec!["restore", "--staged", "--"]
+        vec![LITERAL, "restore", "--staged", "--"]
     } else {
-        vec!["rm", "--cached", "-q", "--"]
+        vec![LITERAL, "rm", "--cached", "-q", "--"]
     };
     args.extend(paths.iter().map(String::as_str));
     git(repo, &args).map(|_| ())
@@ -529,7 +540,7 @@ pub fn discard(repo: &Path, file: &str) -> AppResult<()> {
         Some(f) if f.unstaged == "." => Err(AppError::Validation(
             "the file has no unstaged changes".into(),
         )),
-        Some(_) => git(repo, &["restore", "--", file]).map(|_| ()),
+        Some(_) => git(repo, &[LITERAL, "restore", "--", file]).map(|_| ()),
     }
 }
 
@@ -932,6 +943,52 @@ mod tests {
         assert!(validate_rel_path("../x").is_err());
         assert!(validate_rel_path("--output=x").is_err());
         assert!(validate_rel_path("src/a.rs").is_ok());
+    }
+
+    #[test]
+    fn file_names_are_not_patterns() {
+        if version().is_none() {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let r = &dir.path().join("repo");
+        std::fs::create_dir(r).unwrap();
+        init_repo(r);
+        let all = ["x[ab].txt", "xa.txt", "xb.txt"];
+        for n in all {
+            std::fs::write(r.join(n), "1\n").unwrap();
+        }
+        stage(r, &all.map(String::from)).unwrap();
+        commit(r, "init").unwrap();
+        for n in all {
+            std::fs::write(r.join(n), "2\n").unwrap();
+        }
+        // Only the picked file is restored, staged or unstaged: "[ab]" is not a pattern.
+        discard(r, "x[ab].txt").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(r.join("x[ab].txt")).unwrap().trim(),
+            "1"
+        );
+        assert_eq!(
+            std::fs::read_to_string(r.join("xa.txt")).unwrap().trim(),
+            "2"
+        );
+        std::fs::write(r.join("x[ab].txt"), "3\n").unwrap();
+        stage(r, &["x[ab].txt".into()]).unwrap();
+        let staged = |n: &str| {
+            status(r)
+                .unwrap()
+                .files
+                .into_iter()
+                .any(|f| f.path == n && f.staged != ".")
+        };
+        assert!(staged("x[ab].txt") && !staged("xa.txt") && !staged("xb.txt"));
+        unstage(r, &["x[ab].txt".into()]).unwrap();
+        assert!(!staged("x[ab].txt"));
+        // The diff of the picked file shows that file only.
+        std::fs::write(r.join("xa.txt"), "other\n").unwrap();
+        let d = diff(r, Some("x[ab].txt"), false).unwrap();
+        assert!(d.contains("x[ab].txt") && !d.contains("xa.txt"), "{d}");
     }
 
     fn init_repo(r: &Path) {

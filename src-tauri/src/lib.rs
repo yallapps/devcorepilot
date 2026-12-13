@@ -143,6 +143,11 @@ pub fn run() {
                         }
                     }
                 }));
+                let probe_dir = data_dir.clone();
+                manager.set_host_probe(Box::new(move || {
+                    pty::host::read_endpoint(&probe_dir)
+                        .is_some_and(|e| session::process::is_alive(e.pid))
+                }));
             }
             match manager.reconcile_detailed() {
                 Ok((o, r)) => {

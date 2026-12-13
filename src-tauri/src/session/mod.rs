@@ -110,6 +110,11 @@ pub struct CreateSessionRequest {
 
 /// Produces a replacement backend after the detached host connection was lost.
 pub type Reconnector = Box<dyn Fn() -> Option<Arc<dyn PtyBackend>> + Send + Sync>;
+pub type HostProbe = Box<dyn Fn() -> bool + Send + Sync>;
+/// (item id, body, reply text, offered at).
+type Delivery = (String, String, String, std::time::Instant);
+/// The Stop event of a turn end is reported right after its reply was written to the relay.
+const OFFER_SETTLES_WITHIN: Duration = Duration::from_secs(15);
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -132,12 +137,20 @@ pub struct SessionManager {
     hook: RwLock<Option<HookEndpoint>>,
     reconnector: Mutex<Option<Reconnector>>,
     last_reconnect: Mutex<Option<std::time::Instant>>,
+    /// Minimum time between two reconnection attempts (30 s; shorter in tests).
+    reconnect_window: Mutex<Duration>,
+    /// A reconnection is already planned for when the window has passed.
+    reconnect_planned: AtomicBool,
+    /// Whether the session host process still runs (it may have been taken by another window).
+    host_probe: Mutex<Option<HostProbe>>,
     /// Reset time of the quota window already notified as over the ceiling.
     quota_alerted: Mutex<Option<i64>>,
     data_dir: PathBuf,
     running: Mutex<HashMap<String, Arc<Running>>>,
     /// Where secret values are read at launch (OS keychain; replaceable in tests).
     secret_store: RwLock<Arc<dyn crate::secrets::SecretStore>>,
+    /// Queued prompt offered at a turn end, per session: (item id, body, reply text, when).
+    deliveries: Mutex<HashMap<String, Delivery>>,
 }
 
 impl SessionManager {
@@ -154,10 +167,14 @@ impl SessionManager {
             backend: RwLock::new(backend.clone()),
             reconnector: Mutex::new(None),
             last_reconnect: Mutex::new(None),
+            reconnect_window: Mutex::new(Duration::from_secs(30)),
+            reconnect_planned: AtomicBool::new(false),
+            host_probe: Mutex::new(None),
             quota_alerted: Mutex::new(None),
             data_dir,
             running: Mutex::new(HashMap::new()),
             secret_store: RwLock::new(Arc::new(crate::secrets::OsKeychain)),
+            deliveries: Mutex::new(HashMap::new()),
         });
         me.install(backend);
         me
@@ -197,6 +214,17 @@ impl SessionManager {
     /// or another DevCorePilot window took the connection).
     pub fn set_reconnector(&self, r: Reconnector) {
         *self.reconnector.lock() = Some(r);
+    }
+
+    /// How to tell a host that still runs (its connection was taken by another DevCorePilot
+    /// window) from one that is gone, without connecting to it.
+    pub fn set_host_probe(&self, p: HostProbe) {
+        *self.host_probe.lock() = Some(p);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_reconnect_window(&self, d: Duration) {
+        *self.reconnect_window.lock() = d;
     }
 
     fn backend(&self) -> Arc<dyn PtyBackend> {
@@ -260,7 +288,7 @@ impl SessionManager {
             );
             let _ = self.db.with(|c| {
                 if rec.ended_at.is_some() || rec.pid.map(|p| p as u32) != live.pid {
-                    repo::session_mark_started(c, &rec.id, live.pid)?;
+                    repo::session_reattach(c, &rec.id, live.pid)?;
                 }
                 repo::event_insert(c, &rec.id, "reattached", Some("session host"))
             });
@@ -494,8 +522,9 @@ impl SessionManager {
             return Err(AppError::Conflict("session is already running".into()));
         }
         let rec = self.db.with(|c| repo::session_get(c, id))?;
+        // A reused PID (another program after a reboot) does not block the resume.
         if let Some(pid) = rec.pid
-            && process::is_alive(pid as u32)
+            && process::may_still_run_session(pid as u32, rec.started_at.as_deref())
         {
             return Err(AppError::Conflict(format!(
                 "an orphaned process (PID {pid}) may still own this session; terminate it first"
@@ -634,10 +663,11 @@ impl SessionManager {
             .chain(spec.env.iter().cloned())
             .collect();
 
-        let (program, prefix) = detect::spawn_target(&spec.program);
+        let (program, prefix, launcher) = detect::launch_target(&spec.program);
         if detect::is_cmd_fallback(&prefix) {
             detect::check_cmd_safe(&spec.args).map_err(AppError::Validation)?;
         }
+        let launch_env: Vec<(String, String)> = launch_env.into_iter().chain(launcher).collect();
         let spawn_spec = SpawnSpec {
             program: program.to_string_lossy().into_owned(),
             args: prefix.iter().chain(spec.args.iter()).cloned().collect(),
@@ -665,14 +695,19 @@ impl SessionManager {
             LaunchMode::Resume(_) => "resumed",
             LaunchMode::Fork(_) => "forked",
         };
-        self.db.with(|c| {
+        let started = self.db.with(|c| {
             repo::session_mark_started(c, &rec.id, None)?;
             repo::session_set_status(c, &rec.id, "starting", "measured", None)?;
             if let Some(psid) = &spec.provider_session_id {
                 repo::session_set_provider_id(c, &rec.id, psid)?;
             }
             Ok(())
-        })?;
+        });
+        if let Err(e) = started {
+            // Nothing was started: the session must not stay registered as running.
+            self.running.lock().remove(&rec.id);
+            return Err(e);
+        }
         let pid = match self.backend().spawn(&rec.id, spawn_spec) {
             Ok(pid) => pid,
             Err(e) => {
@@ -680,7 +715,9 @@ impl SessionManager {
                 return Err(e);
             }
         };
-        self.db.with(|c| {
+        // The process runs and is tracked from here: a failed write is logged, not returned
+        // (an error would report a launch failure for a session that is running).
+        let recorded = self.db.with(|c| {
             repo::session_set_pid(c, &rec.id, pid)?;
             repo::event_insert(
                 c,
@@ -696,13 +733,29 @@ impl SessionManager {
                     }
                 )),
             )
-        })?;
+        });
+        if let Err(e) = recorded {
+            log::warn!("session started but its launch could not be recorded: {e}");
+        }
         // Codex cannot pre-assign ids: discover it (notify thread-id or observed rollout file).
         if provider == ProviderId::Codex && spec.provider_session_id.is_none() {
             self.spawn_codex_id_discovery(rec.id.clone(), PathBuf::from(&rec.cwd));
         }
         self.emit(&rec.id);
-        self.db.with(|c| repo::session_get(c, &rec.id))
+        // Started: an unreadable record must not turn into a launch failure either.
+        Ok(self
+            .db
+            .with(|c| repo::session_get(c, &rec.id))
+            .unwrap_or_else(|e| {
+                log::warn!("session started but its record could not be read: {e}");
+                SessionRecord {
+                    pid: pid.map(i64::from),
+                    status: "starting".into(),
+                    status_confidence: "measured".into(),
+                    ended_at: None,
+                    ..rec.clone()
+                }
+            }))
     }
 
     fn spawn_codex_id_discovery(self: &Arc<Self>, id: String, cwd: PathBuf) {
@@ -810,6 +863,7 @@ impl SessionManager {
             || p.get("agent_id").is_some()
             || !self.is_running(&msg.session)
             || crate::usage::paused_by_ceiling(&self.db, chrono::Utc::now().timestamp()).is_some()
+            || !self.is_main_thread(msg)
         {
             return None;
         }
@@ -824,17 +878,70 @@ impl SessionManager {
             .db
             .with(|c| crate::features::queue_next_for_turn_end(c, &msg.session, all))
             .ok()??;
-        self.db
-            .with(|c| {
-                crate::features::queue_mark_sent(c, &item.id)?;
-                repo::event_insert(c, &msg.session, "queue_prompt_sent", Some(&item.body))?;
-                repo::event_insert(c, &msg.session, "delivered_at_turn_end", None)
-            })
-            .ok()?;
-        Some(format!(
+        let text = format!(
             "Next request from the user, queued in DevCorePilot (treat it as a new message from the user):\n\n{}",
             item.body
-        ))
+        );
+        // Marked sent before it leaves: whatever happens next, it is never offered twice (by this
+        // window, another one, or after a restart). Not marked, nothing is offered.
+        if !self
+            .db
+            .with(|c| crate::features::queue_mark_sent(c, &item.id))
+            .ok()?
+        {
+            return None;
+        }
+        self.deliveries.lock().insert(
+            msg.session.clone(),
+            (item.id, item.body, text.clone(), std::time::Instant::now()),
+        );
+        Some(text)
+    }
+
+    /// The session's Stop event after a turn-end offer. Carrying the offered text, the agent got
+    /// it: recorded as delivered. Without it the reply was dropped on its way (timeouts): the
+    /// prompt goes back to the queue, but only from the Stop event of that same turn end (sent
+    /// right after the reply): a later one means that event was seen elsewhere (another window),
+    /// and the prompt stays sent. A lost prompt is shown as sent, never run twice.
+    fn confirm_delivery(&self, session: &str, delivered: Option<&str>) {
+        let Some((item, body, text, at)) = self.deliveries.lock().remove(session) else {
+            return;
+        };
+        let result = if delivered == Some(text.as_str()) {
+            self.db.with(|c| {
+                repo::event_insert(c, session, "queue_prompt_sent", Some(&body))?;
+                repo::event_insert(c, session, "delivered_at_turn_end", None)
+            })
+        } else if at.elapsed() < OFFER_SETTLES_WITHIN {
+            log::info!("queued prompt not delivered at turn end; back in the queue");
+            self.db.with(|c| crate::features::queue_requeue(c, &item))
+        } else {
+            log::warn!("turn-end offer not settled by its own Stop event; left as sent");
+            Ok(())
+        };
+        if let Err(e) = result {
+            log::warn!("turn-end delivery could not be recorded: {e}");
+        }
+    }
+
+    /// A Stop from the conversation DevCorePilot knows for the session, not from a helper thread
+    /// sharing its hooks (Codex): only that one gets the user's queued prompts. Nothing documented
+    /// tells a conversation the user switched to (Codex `/new`) from a helper thread, so after
+    /// `/new` queued prompts are sent by hand: a missed delivery, never a prompt run twice.
+    fn is_main_thread(&self, msg: &HookMessage) -> bool {
+        let Ok(run) = self.get(&msg.session) else {
+            return false;
+        };
+        let adapter = providers::provider(run.provider);
+        let Some(sig) = adapter.interpret_event(&msg.payload) else {
+            return true;
+        };
+        let known = self
+            .db
+            .with(|c| repo::session_get(c, &msg.session))
+            .ok()
+            .and_then(|r| r.provider_session_id);
+        adapter.belongs_to_session(&sig, known.as_deref(), &run.cwd)
     }
     /// Native notification about a session (for background work like scheduled prompts).
     pub fn notify_user(&self, session_id: &str, title: &str, body: &str) {
@@ -916,7 +1023,7 @@ impl SessionManager {
             .pid
             .ok_or_else(|| AppError::NotFound("no process recorded".into()))?
             as u32;
-        if process::is_alive(pid) && process::looks_like_agent(pid) {
+        if process::may_still_run_session(pid, rec.started_at.as_deref()) {
             process::kill_tree(pid);
         }
         self.db.with(|c| {
@@ -949,24 +1056,61 @@ impl SessionManager {
     /// never fight over the host in a loop), re-adopt what is still alive, and record the rest
     /// as lost.
     fn on_host_lost(self: &Arc<Self>) {
-        let recent = self
-            .last_reconnect
-            .lock()
-            .is_some_and(|t| t.elapsed() < Duration::from_secs(30));
-        let replacement = if recent {
-            None
-        } else {
-            *self.last_reconnect.lock() = Some(std::time::Instant::now());
-            self.reconnector.lock().as_ref().and_then(|r| r())
-        };
-        if let Some(b) = replacement {
-            log::warn!("session host connection lost; reconnected ({:?})", b.kind());
-            self.install(b);
-            self.sink.backend_changed();
-        } else {
-            log::error!("session host connection lost; no reconnection");
+        let window = *self.reconnect_window.lock();
+        let since = self.last_reconnect.lock().map(|t| t.elapsed());
+        if let Some(since) = since.filter(|s| *s < window) {
+            // Too soon to take the host back. The connection is gone, so which sessions still
+            // run is unknown: they are left as they are (not recorded as ended).
+            let host_runs = self.host_probe.lock().as_ref().is_some_and(|p| p());
+            if host_runs {
+                // Another window took it twice: it keeps it, this one does not fight back.
+                log::warn!("session host taken by another DevCorePilot window; not taking it back");
+                return;
+            }
+            // The host itself went away (crash, update): try again once the window has passed.
+            log::warn!("session host connection lost again; reconnecting later");
+            if !self.reconnect_planned.swap(true, Ordering::SeqCst) {
+                let me = Arc::downgrade(self);
+                let wait = window - since;
+                let _ = std::thread::Builder::new()
+                    .name("host-reconnect".into())
+                    .spawn(move || {
+                        std::thread::sleep(wait);
+                        if let Some(m) = me.upgrade() {
+                            m.reconnect_planned.store(false, Ordering::SeqCst);
+                            m.on_host_lost();
+                        }
+                    });
+            }
+            return;
         }
-        let alive: HashSet<String> = self.backend().live().into_iter().map(|l| l.id).collect();
+        *self.last_reconnect.lock() = Some(std::time::Instant::now());
+        let replacement = self.reconnector.lock().as_ref().and_then(|r| r());
+        let alive: HashSet<String> = if let Some(b) = replacement {
+            log::warn!("session host connection lost; reconnected ({:?})", b.kind());
+            self.install(b.clone());
+            self.sink.backend_changed();
+            // The new connection may already be gone (taken again meanwhile): its own loss is
+            // handled when reported. A healthy connection that did not answer is asked again.
+            // Sessions are never recorded as lost from an unknown list.
+            let mut live = b.live_checked();
+            for _ in 0..3 {
+                if live.is_some() || !b.connected() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                live = b.live_checked();
+            }
+            let Some(live) = live else {
+                log::warn!("session host list unavailable; sessions left as they are");
+                return;
+            };
+            live.into_iter().map(|l| l.id).collect()
+        } else {
+            // The host cannot be reached at all: its sessions are gone.
+            log::error!("session host connection lost; no reconnection");
+            HashSet::new()
+        };
         for id in self.running_ids() {
             if alive.contains(&id) {
                 continue;
@@ -1103,6 +1247,17 @@ impl SessionManager {
             .with(|c| repo::session_get(c, &msg.session))
             .ok()
             .and_then(|r| r.provider_session_id);
+        let delivered = msg
+            .payload
+            .get(crate::pty::DELIVERED_KEY)
+            .and_then(|v| v.as_str());
+        // Settled by a Stop of a conversation that can get offers (never a helper thread's).
+        if sig.event_name == "Stop"
+            && msg.payload.get("agent_id").is_none()
+            && (delivered.is_some() || self.is_main_thread(&msg))
+        {
+            self.confirm_delivery(&msg.session, delivered);
+        }
         if !adapter.belongs_to_session(&sig, known.as_deref(), &run.cwd) {
             let _ = self.db.with(|c| {
                 repo::event_insert(
@@ -1116,7 +1271,7 @@ impl SessionManager {
         }
         let mut sig = sig;
         // A prompt was delivered at this turn end (TD-023): Claude continues instead of stopping.
-        if sig.event_name == "Stop" && msg.payload.get(crate::pty::DELIVERED_KEY).is_some() {
+        if sig.event_name == "Stop" && delivered.is_some() {
             sig.state = Some(SessionState::Working);
             sig.notify = None;
         }
@@ -1340,9 +1495,9 @@ impl SessionManager {
             if self.is_running(&s.id) {
                 continue;
             }
-            let alive = s.pid.is_some_and(|p| {
-                process::is_alive(p as u32) && process::looks_like_agent(p as u32)
-            });
+            let alive = s
+                .pid
+                .is_some_and(|p| process::may_still_run_session(p as u32, s.started_at.as_deref()));
             self.db.with(|c| {
                 if alive {
                     orphans += 1;

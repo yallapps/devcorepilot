@@ -801,6 +801,8 @@ pub async fn git_worktree_add(
         git::worktree_add(&root, &target, &branch, create_branch, base.as_deref())?;
         let t = target.to_string_lossy().into_owned();
         st.db.with(|c| {
+            // A row left by an earlier worktree at the same place must not keep its old base.
+            repo::worktree_forget(c, &project_id, &t)?;
             c.execute(
                 "INSERT OR IGNORE INTO git_worktrees (id, project_id, path, branch, created_at, base_branch) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 rusqlite::params![crate::db::new_id(), project_id, t, branch, crate::db::now(), base_branch],
@@ -844,10 +846,8 @@ pub async fn git_worktree_remove(
             .find(|w| crate::git::same_location(&w.path, &path))
             .and_then(|w| w.branch);
         git::worktree_remove(&root, Path::new(&path))?;
-        st.db.with(|c| {
-            c.execute("DELETE FROM git_worktrees WHERE path = ?1", [&path])?;
-            Ok(())
-        })?;
+        st.db
+            .with(|c| repo::worktree_forget(c, &project_id, &path))?;
         // `git branch -d` refuses an unmerged branch: report it, the worktree is already removed.
         match (delete_branch.unwrap_or(false), branch) {
             (true, Some(b)) => Ok(match git::branch_delete(&root, &b) {
