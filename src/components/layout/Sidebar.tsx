@@ -9,6 +9,7 @@ import { useApp, type Route } from "../../stores/app";
 import { ProviderMark, StatusDot } from "../badges";
 import { QuotaBar } from "../QuotaBar";
 import { ExternalSessionDialog } from "../sessions/ExternalSessionDialog";
+import { SessionMenu } from "../sessions/SessionActions";
 import { contextLimit, useContextUse } from "../../lib/contextUse";
 import { subagentSummary, useSubagents } from "../../lib/subagents";
 import type { ExternalSession } from "../../lib/types";
@@ -35,7 +36,7 @@ function FooterButton({ icon, label, active, onClick }: { icon: ReactNode; label
         aria-current={active ? "page" : undefined}
         className={cn(
           "flex size-8 items-center justify-center rounded-md border transition-all [&>svg]:size-4",
-          active ? "border-accent/50 bg-accent-soft text-accent shadow-glow" : "border-transparent text-fg-subtle hover:border-border-strong hover:bg-hover hover:text-fg",
+          active ? "border-border-strong bg-hover text-fg" : "border-transparent text-fg-subtle hover:bg-hover hover:text-fg",
         )}
       >
         {icon}
@@ -44,7 +45,10 @@ function FooterButton({ icon, label, active, onClick }: { icon: ReactNode; label
   );
 }
 
-/** One running session: status, name, agent, what it is doing and where; Alt+number opens it. */
+/**
+ * One running session on one line: status, agent, name, sub-agents, context, last activity. What it
+ * waits for (from its documented event) shows on a second line. Right-click: every session action.
+ */
 function SessionItem({ session: s, index, active }: { session: Session; index: number; active: boolean }) {
   const t = useT();
   const ctx = useContextUse((st) => st.pct[s.id]);
@@ -56,61 +60,44 @@ function SessionItem({ session: s, index, active }: { session: Session; index: n
   const m = statusMeta[s.status];
   const waiting = s.status === "waiting_for_input";
   const where = s.worktreePath ? basename(s.worktreePath) : null;
+  const tip = [s.name, m.label, where, index < 9 ? `Alt+${index + 1}` : null].filter(Boolean).join(" · ");
   return (
-    <button
-      onClick={() => openInWorkspace(s.id)}
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "group relative flex w-full items-start gap-2.5 rounded-lg border px-2.5 py-2 text-left transition-all",
-        active
-          ? "border-accent/50 bg-accent-soft shadow-glow"
-          : waiting
-            ? "border-warning/30 bg-warning/5 hover:border-warning/50"
-            : "border-transparent hover:border-border-strong hover:bg-hover/60",
-      )}
-    >
-      <span className="mt-[5px]">
-        <StatusDot session={s} className={cn(waiting && "animate-ring")} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5">
-          <span className={cn("truncate text-[13px] font-semibold tracking-tight", active ? "text-fg" : "text-fg/90")}>{s.name}</span>
-          {s.pinned && <Pin className="size-3 shrink-0 text-accent" aria-label={t("layout.pinned")} />}
+    <SessionMenu session={s}>
+      <button
+        onClick={() => openInWorkspace(s.id)}
+        aria-current={active ? "true" : undefined}
+        title={tip}
+        className={cn(
+          "relative block w-full rounded px-2 py-[3px] text-left transition-colors",
+          active ? "bg-hover text-fg" : "text-fg-muted hover:bg-hover/60 hover:text-fg",
+        )}
+      >
+        {active && <span className="absolute inset-y-1 left-0 w-[2px] rounded-full bg-fg-muted" />}
+        <span className="flex h-5 items-center gap-2">
+          <StatusDot session={s} className={cn("shrink-0", waiting && "animate-ring")} />
+          <ProviderMark provider={s.provider} size={12} />
+          <span className="min-w-0 flex-1 truncate text-[12px]">{s.name}</span>
+          {s.pinned && <Pin className="size-3 shrink-0 text-fg-subtle" aria-label={t("layout.pinned")} />}
           {s.color && <span className="size-1.5 shrink-0 rounded-full" style={{ background: SESSION_COLORS[s.color] }} />}
-        </span>
-        <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-fg-subtle">
-          <ProviderMark provider={s.provider} size={14} />
-          <span className="shrink-0" style={{ color: m.color }}>{m.label}</span>
-          {where && <span className="truncate">· {where}</span>}
           {s.live && agents && agents.length > 0 && (
-            <span className="shrink-0 rounded bg-accent-soft px-1 text-accent" title={t("layout.subagentsTip", { list: subagentSummary(agents) })}>
-              ⑂ {agents.length}
+            <span className="shrink-0 text-[10.5px] text-fg-subtle" title={t("layout.subagentsTip", { list: subagentSummary(agents) })}>
+              ⑂{agents.length}
             </span>
           )}
           {ctxHigh && (
-            <span className="shrink-0 rounded bg-warning/15 px-1 text-warning" title={t("layout.ctxHighTip", { pct: Math.round(ctx) })}>
-              ctx {Math.round(ctx)}%
+            <span className="shrink-0 text-[10.5px] tabular-nums text-warning" title={t("layout.ctxHighTip", { pct: Math.round(ctx) })}>
+              {Math.round(ctx)}%
             </span>
           )}
+          <span className="shrink-0 text-[10.5px] tabular-nums text-fg-subtle">{age(s.lastActivityAt ?? s.createdAt)}</span>
         </span>
-        {/* What the agent waits for (e.g. the command it asks to run), from its documented event. */}
         {waiting && s.lastMessage && (
-          <span title={s.lastMessage} className="mt-1 line-clamp-2 break-all font-mono text-[11px] leading-4 text-warning">
+          <span title={s.lastMessage} className="block truncate pl-[34px] font-mono text-[10.5px] leading-4 text-warning">
             {s.lastMessage}
           </span>
         )}
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-0.5 text-[11px] tabular-nums leading-4 text-fg-subtle">
-        {index < 9 ? (
-          <Tooltip label={`Alt+${index + 1}`} side="right">
-            <span className="group-hover:text-fg-muted">{index + 1}</span>
-          </Tooltip>
-        ) : (
-          <span>&nbsp;</span>
-        )}
-        <span>{age(s.lastActivityAt ?? s.createdAt)}</span>
-      </span>
-    </button>
+      </button>
+    </SessionMenu>
   );
 }
 
@@ -128,14 +115,14 @@ function ElsewhereSessions({ mode }: { mode: Mode }) {
   const [selected, setSelected] = useState<ExternalSession | null>(null);
   if (list.length === 0) return null;
   return (
-    <div className="pb-2 pt-1">
-      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-1 px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle hover:text-fg-muted">
+    <div className="pb-2">
+      <button onClick={() => setOpen((o) => !o)} aria-expanded={open} className="flex w-full items-center gap-1 px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle hover:text-fg-muted">
         {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         <span className="flex-1 truncate text-left">{t("sessions.ext.elsewhere")}</span>
         <span className="tabular-nums normal-case tracking-normal">{list.length}</span>
       </button>
       {open && (
-        <div className="space-y-px">
+        <div>
           {list.map((s) => {
             const status = s.status === "busy" ? t("sessions.ext.busy") : s.status === "idle" ? t("sessions.ext.idle") : t("sessions.ext.statusUnknown");
             return (
@@ -143,25 +130,19 @@ function ElsewhereSessions({ mode }: { mode: Mode }) {
                 key={`${s.provider}:${s.providerSessionId || s.pid}`}
                 onClick={() => setSelected(s)}
                 title={s.cwd ?? undefined}
-                className="flex w-full items-start gap-2.5 rounded-lg border border-transparent px-2.5 py-1.5 text-left transition-all hover:border-border-strong hover:bg-hover/60"
+                className="flex h-[26px] w-full items-center gap-2 rounded px-2 text-left text-fg-muted transition-colors hover:bg-hover/60 hover:text-fg"
               >
-                <span className="mt-[5px]">
+                <span className="shrink-0">
                   {s.status === "busy" ? (
-                    <span className="block size-2 animate-pulse-dot rounded-full bg-accent" />
+                    <span className="block size-2 animate-pulse-dot rounded-full bg-fg-muted" />
                   ) : s.status === "idle" ? (
                     <span className="block size-2 rounded-full bg-success" />
                   ) : (
                     <span className="block size-2 rounded-full border border-fg-subtle" />
                   )}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[12.5px] text-fg/80">{externalLabel(s)}</span>
-                  <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-fg-subtle">
-                    <ProviderMark provider={s.provider} size={14} />
-                    <span className="shrink-0">{status}</span>
-                    {s.launcher && <span className="truncate">· {s.launcher}</span>}
-                  </span>
-                </span>
+                <ProviderMark provider={s.provider} size={12} />
+                <span className="min-w-0 flex-1 truncate text-[12px]" title={[status, s.launcher].filter(Boolean).join(" · ")}>{externalLabel(s)}</span>
               </button>
             );
           })}
@@ -235,16 +216,16 @@ export function Sidebar() {
   if (collapsed) {
     return (
       <aside className="flex h-full w-[56px] shrink-0 flex-col items-center gap-2 border-r border-border bg-bg-subtle py-3 font-mono">
-        <button onClick={() => navigate({ name: "workspace" })} aria-label="DevCorePilot" className="flex size-8 items-center justify-center rounded-lg bg-accent text-[13px] font-bold text-accent-fg shadow-glow">D</button>
+        <button onClick={() => navigate({ name: "workspace" })} aria-label="DevCorePilot" className="flex size-7 items-center justify-center rounded-md bg-accent text-[12px] font-bold text-accent-fg">D</button>
         <Tooltip label={t("layout.newSession")} side="right">
-          <button onClick={() => openNewSession()} aria-label={t("layout.newSession")} className="flex size-8 items-center justify-center rounded-md border border-accent/40 text-accent hover:bg-accent-soft [&>svg]:size-4"><Plus /></button>
+          <button onClick={() => openNewSession()} aria-label={t("layout.newSession")} className="flex size-8 items-center justify-center rounded-md border border-border-strong text-fg-muted hover:bg-hover hover:text-fg [&>svg]:size-4"><Plus /></button>
         </Tooltip>
         <div className="mt-1 flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto">
           {live.map((s, i) => (
             <Tooltip key={s.id} label={`${s.name} · ${statusMeta[s.status].label}`} side="right">
               <button
                 onClick={() => openInWorkspace(s.id)}
-                className={cn("relative flex size-8 items-center justify-center rounded-md border text-[11px] tabular-nums", inWorkspace.has(s.id) ? "border-accent/50 bg-accent-soft text-fg shadow-glow" : "border-transparent text-fg-muted hover:bg-hover")}
+                className={cn("relative flex size-8 items-center justify-center rounded-md border text-[11px] tabular-nums", inWorkspace.has(s.id) ? "border-border-strong bg-hover text-fg" : "border-transparent text-fg-muted hover:bg-hover")}
               >
                 {i < 9 ? i + 1 : "·"}
                 <StatusDot session={s} className={cn("absolute right-0.5 top-0.5 size-1.5", s.status === "waiting_for_input" && "animate-ring")} />
@@ -263,13 +244,13 @@ export function Sidebar() {
   return (
     <aside className="flex h-full w-[280px] shrink-0 flex-col border-r border-border bg-bg-subtle font-mono">
       {/* Brand and new session */}
-      <div className="flex items-center gap-2.5 px-3 pb-2 pt-3">
-        <button onClick={() => navigate({ name: "workspace" })} className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-[13px] font-bold text-accent-fg shadow-glow">D</span>
-          <span className="truncate text-[14px] font-bold tracking-tight text-fg">DevCorePilot</span>
+      <div className="flex items-center gap-2 px-3 pb-2 pt-2.5">
+        <button onClick={() => navigate({ name: "workspace" })} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="flex size-6 shrink-0 items-center justify-center rounded bg-accent text-[11px] font-bold text-accent-fg">D</span>
+          <span className="truncate text-[13px] font-semibold tracking-tight text-fg">DevCorePilot</span>
         </button>
         <Tooltip label="Ctrl+N">
-          <button onClick={() => openNewSession()} className="flex h-8 shrink-0 items-center gap-1 rounded-md bg-accent px-2.5 text-[12px] font-semibold text-accent-fg shadow-glow transition-transform hover:brightness-110 active:scale-[0.97] [&>svg]:size-3.5">
+          <button onClick={() => openNewSession()} className="flex h-7 shrink-0 items-center gap-1 rounded-md bg-accent px-2 text-[11.5px] font-semibold text-accent-fg transition-colors hover:brightness-110 [&>svg]:size-3.5">
             <Plus /> {t("layout.newShort")}
           </button>
         </Tooltip>
@@ -277,7 +258,7 @@ export function Sidebar() {
 
       {/* Display mode: Claude Code only, or every agent */}
       <div className="px-3 pb-2">
-        <div role="radiogroup" aria-label={t("layout.mode")} className="grid grid-cols-2 gap-0.5 rounded-lg border border-border bg-bg p-0.5">
+        <div role="radiogroup" aria-label={t("layout.mode")} className="grid grid-cols-2 gap-0.5 rounded-md border border-border bg-bg p-0.5">
           {(["claude", "all"] as Mode[]).map((m) => (
             <button
               key={m}
@@ -285,8 +266,8 @@ export function Sidebar() {
               aria-checked={mode === m}
               onClick={() => setMode(m)}
               className={cn(
-                "flex h-7 items-center justify-center gap-1.5 rounded-md text-[11.5px] font-semibold transition-all",
-                mode === m ? "bg-accent text-accent-fg shadow-glow" : "text-fg-subtle hover:text-fg",
+                "flex h-6 items-center justify-center gap-1.5 rounded text-[11px] font-medium transition-colors",
+                mode === m ? "bg-hover text-fg" : "text-fg-subtle hover:text-fg",
               )}
             >
               {m === "claude" ? "Claude" : t("layout.modeAll")}
@@ -299,7 +280,7 @@ export function Sidebar() {
       <div className="px-3 pb-2">
         <button
           onClick={() => window.dispatchEvent(new Event("dcp:open-palette"))}
-          className="flex h-8 w-full items-center gap-2 rounded-md border border-border bg-bg px-2.5 text-[12px] text-fg-subtle transition-colors hover:border-accent/40 hover:text-fg-muted"
+          className="flex h-7 w-full items-center gap-2 rounded-md border border-border bg-bg px-2 text-[11.5px] text-fg-subtle transition-colors hover:border-border-strong hover:text-fg-muted"
         >
           <Search className="size-3.5 shrink-0" />
           <span className="flex-1 truncate text-left">{t("layout.search")}</span>
@@ -308,36 +289,36 @@ export function Sidebar() {
       </div>
 
       {/* Filters by measured status */}
-      <div className="grid grid-cols-2 gap-1.5 px-3 pb-3">
+      <div className="flex flex-wrap gap-0.5 px-3 pb-2">
         {FILTERS.map((f) => (
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
             aria-pressed={filter === f.id}
             className={cn(
-              "flex h-7 items-center justify-center gap-1.5 rounded-md border text-[11.5px] transition-all",
-              filter === f.id ? "border-accent/60 bg-accent-soft text-fg shadow-glow" : "border-border text-fg-muted hover:border-border-strong hover:text-fg",
+              "flex h-6 items-center justify-center gap-1 rounded border px-1.5 text-[10.5px] transition-colors",
+              filter === f.id ? "border-border-strong bg-hover text-fg" : "border-transparent text-fg-subtle hover:text-fg",
             )}
           >
-            {t(f.label)}
-            <span className={cn("tabular-nums font-semibold", counts[f.id] > 0 && f.id === "waiting" ? "text-warning" : counts[f.id] > 0 ? "text-accent" : "text-fg-subtle")}>{counts[f.id]}</span>
+            <span>{t(f.label)}</span>
+            <span className={cn("tabular-nums", counts[f.id] > 0 && f.id === "waiting" ? "text-warning" : counts[f.id] > 0 ? "text-fg" : "text-fg-subtle")}>{counts[f.id]}</span>
           </button>
         ))}
       </div>
 
       {/* Running sessions */}
-      <div className="min-h-0 flex-1 overflow-y-auto px-2">
+      <div className="min-h-0 flex-1 overflow-y-auto border-t border-border px-1.5 pt-1">
         {shown.length === 0 ? (
           <div className="px-3 py-8 text-center text-[12px] text-fg-subtle">
             {live.length === 0 ? t("layout.noRunning") : t("layout.noRunningMatch")}
             {live.length === 0 && (
-              <button onClick={() => openNewSession()} className="mx-auto mt-3 block rounded-md border border-accent/40 px-3 py-1.5 text-accent hover:bg-accent-soft">
+              <button onClick={() => openNewSession()} className="mx-auto mt-3 block rounded-md border border-border-strong px-3 py-1.5 text-fg-muted hover:bg-hover hover:text-fg">
                 {t("layout.newSession")}
               </button>
             )}
           </div>
         ) : (
-          <div className="space-y-1 pb-2">
+          <div className="pb-2">
             {shown.map((s, i) => {
               const header =
                 multiProject && (i === 0 || shown[i - 1]!.projectId !== s.projectId)
@@ -345,7 +326,7 @@ export function Sidebar() {
                   : null;
               return (
                 <div key={s.id}>
-                  {header && <div className="truncate px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.16em] text-fg-subtle">{header}</div>}
+                  {header && <div className="truncate px-2 pb-0.5 pt-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">{header}</div>}
                   <SessionItem session={s} index={live.indexOf(s)} active={inWorkspace.has(s.id)} />
                 </div>
               );

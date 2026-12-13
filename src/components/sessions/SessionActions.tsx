@@ -6,20 +6,28 @@ import {
   BellOff,
   CalendarClock,
   Code2,
+  Copy,
   FileDown,
+  FolderOpen,
+  Hash,
   LayoutTemplate,
   MessageSquareText,
   Tags,
   MoreHorizontal,
   Pencil,
+  Pin,
+  PinOff,
   Play,
+  Plus,
   RotateCcw,
   Skull,
   Square,
   SquareTerminal,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { type ReactElement, useEffect, useState } from "react";
+import { copyText } from "../../lib/clipboard";
 import { useT } from "../../i18n";
 import { api, errorMessage } from "../../lib/api";
 import type { EditorInfo, Session } from "../../lib/types";
@@ -28,7 +36,7 @@ import { useApp } from "../../stores/app";
 import { ConversationDialog } from "./ConversationDialog";
 import { HandoffDialog } from "./HandoffDialog";
 import { ExportDialog, OrganizeDialog, ScheduleDialog } from "./OrganizeDialogs";
-import { Button, ConfirmDialog, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
+import { Button, ConfirmDialog, ContextMenu, Dialog, IconButton, Input, Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "../ui";
 
 export function useSessionCommands() {
   const t = useT();
@@ -145,7 +153,11 @@ export function MuteButton({ sessionId }: { sessionId: string }) {
   );
 }
 
-export function SessionMenu({ session }: { session: Session }) {
+/**
+ * Every action on a session. Without `children`: a "…" button opening them. With `children` (one
+ * element, e.g. a sidebar row): the same actions on a right-click of that element.
+ */
+export function SessionMenu({ session, children }: { session: Session; children?: ReactElement }) {
   const t = useT();
   const cmd = useSessionCommands();
   const lc = sessionLifecycle(session);
@@ -157,16 +169,12 @@ export function SessionMenu({ session }: { session: Session }) {
   const [dialog, setDialog] = useState<null | "organize" | "schedule" | "export" | "conversation">(null);
   const editors = useEditors();
   const toast = useApp((s) => s.toast);
+  const upsertSession = useApp((s) => s.upsertSession);
+  const openNewSession = useApp((s) => s.openNewSession);
+  const folder = session.worktreePath ?? session.cwd;
 
-  return (
+  const items = (
     <>
-      <Menu>
-        <MenuTrigger asChild>
-          <Button variant="ghost" size="icon-sm" aria-label={t("sessions.act.menu")}>
-            <MoreHorizontal />
-          </Button>
-        </MenuTrigger>
-        <MenuContent>
           {lc === "live" && (
             <MenuItem onSelect={() => cmd.open(session)}>
               <SquareTerminal /> {t("sessions.act.openTerminal")}
@@ -187,6 +195,10 @@ export function SessionMenu({ session }: { session: Session }) {
               <MessageSquareText /> {t("sessions.conv.open")}
             </MenuItem>
           )}
+          <MenuItem onSelect={() => openNewSession({ provider: session.provider, projectId: session.projectId ?? undefined, worktreePath: session.worktreePath ?? undefined })}>
+            <Plus /> {t("sessions.act.newHere")}
+          </MenuItem>
+          <MenuSeparator />
           <MenuItem
             onSelect={() => {
               setName(session.name);
@@ -194,6 +206,16 @@ export function SessionMenu({ session }: { session: Session }) {
             }}
           >
             <Pencil /> {t("sessions.act.rename")}
+          </MenuItem>
+          <MenuItem
+            onSelect={() =>
+              void api
+                .sessionSetPinned(session.id, !session.pinned)
+                .then(upsertSession)
+                .catch((e) => toast({ kind: "error", title: t("sessions.act.cannotUpdate"), body: errorMessage(e) }))
+            }
+          >
+            {session.pinned ? <PinOff /> : <Pin />} {session.pinned ? t("sessions.act.unpin") : t("sessions.act.pin")}
           </MenuItem>
           <MenuItem onSelect={() => setDialog("organize")}>
             <Tags /> {t("sessions.act.organize")}
@@ -206,6 +228,18 @@ export function SessionMenu({ session }: { session: Session }) {
           <MenuItem onSelect={() => setDialog("export")}>
             <FileDown /> {t("sessions.act.export")}
           </MenuItem>
+          <MenuSeparator />
+          <MenuItem onSelect={() => void revealItemInDir(folder).catch((e) => toast({ kind: "error", title: t("sessions.act.cannotReveal"), body: errorMessage(e) }))}>
+            <FolderOpen /> {t("sessions.act.reveal")}
+          </MenuItem>
+          <MenuItem onSelect={() => void copyText(folder)}>
+            <Copy /> {t("sessions.act.copyPath")}
+          </MenuItem>
+          {session.providerSessionId && (
+            <MenuItem onSelect={() => void copyText(session.providerSessionId!)}>
+              <Hash /> {t("sessions.act.copyConversationId")}
+            </MenuItem>
+          )}
           {editors.map((ed) => (
             <MenuItem
               key={ed.id}
@@ -264,8 +298,23 @@ export function SessionMenu({ session }: { session: Session }) {
               </MenuItem>
             </>
           )}
-        </MenuContent>
-      </Menu>
+    </>
+  );
+
+  return (
+    <>
+      {children ? (
+        <ContextMenu items={items}>{children}</ContextMenu>
+      ) : (
+        <Menu>
+          <MenuTrigger asChild>
+            <Button variant="ghost" size="icon-sm" aria-label={t("sessions.act.menu")}>
+              <MoreHorizontal />
+            </Button>
+          </MenuTrigger>
+          <MenuContent>{items}</MenuContent>
+        </Menu>
+      )}
 
       <ConfirmDialog
         open={confirm === "stop"}

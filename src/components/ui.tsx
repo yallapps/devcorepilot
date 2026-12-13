@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2, X } from "lucide-react";
-import { Dialog as RDialog, DropdownMenu as RMenu, Switch as RSwitch, Tooltip as RTooltip } from "radix-ui";
+import { ContextMenu as RCtx, Dialog as RDialog, DropdownMenu as RMenu, Switch as RSwitch, Tooltip as RTooltip } from "radix-ui";
 import * as React from "react";
 import { useT } from "../i18n";
 import { cn } from "../lib/utils";
@@ -296,36 +296,53 @@ export function ConfirmDialog({
   );
 }
 
-// ── Dropdown menu ──────────────────────────────────────────────────
+// ── Dropdown and right-click menus (same items) ────────────────────
+/** Which Radix primitive the items below render with: a dropdown or a right-click menu. */
+const MenuFlavor = React.createContext<"dropdown" | "context">("dropdown");
+/** Above banners and toasts: a menu is opened on purpose and closes right after. */
+const menuPanel = "z-[70] min-w-48 rounded-md border border-border-strong bg-panel p-1 shadow-xl";
+
+/** Right-click menu on `children` (one element), showing `items` (MenuItem, MenuSeparator…). */
+export function ContextMenu({ children, items }: { children: React.ReactElement; items: React.ReactNode }) {
+  return (
+    <RCtx.Root>
+      <RCtx.Trigger asChild>{children}</RCtx.Trigger>
+      <RCtx.Portal>
+        <RCtx.Content className={menuPanel}>
+          <MenuFlavor.Provider value="context">{items}</MenuFlavor.Provider>
+        </RCtx.Content>
+      </RCtx.Portal>
+    </RCtx.Root>
+  );
+}
+
 export const Menu = RMenu.Root;
 export const MenuTrigger = RMenu.Trigger;
 export function MenuContent({ children, align = "end" }: { children: React.ReactNode; align?: "start" | "end" }) {
   return (
     <RMenu.Portal>
-      <RMenu.Content
-        align={align}
-        sideOffset={4}
-        className="z-50 min-w-44 rounded-lg border border-border-strong bg-panel p-1 shadow-2xl"
-      >
+      <RMenu.Content align={align} sideOffset={4} className={menuPanel}>
         {children}
       </RMenu.Content>
     </RMenu.Portal>
   );
 }
 export function MenuItem({ children, onSelect, danger, disabled }: { children: React.ReactNode; onSelect: () => void; danger?: boolean; disabled?: boolean }) {
+  const P = React.useContext(MenuFlavor) === "context" ? RCtx : RMenu;
   return (
-    <RMenu.Item
+    <P.Item
       disabled={disabled}
       onSelect={onSelect}
       className={cn(
-        "flex h-7 cursor-default items-center gap-2 rounded-md px-2 text-[13px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover [&_svg]:size-3.5 [&_svg]:text-fg-subtle",
+        "flex h-7 cursor-default items-center gap-2 rounded px-2 text-[12.5px] outline-none data-[disabled]:opacity-40 data-[highlighted]:bg-hover [&_svg]:size-3.5 [&_svg]:text-fg-subtle",
         danger ? "text-danger" : "text-fg",
       )}
     >
       {children}
-    </RMenu.Item>
+    </P.Item>
   );
 }
 export function MenuSeparator() {
-  return <RMenu.Separator className="my-1 h-px bg-border" />;
+  const P = React.useContext(MenuFlavor) === "context" ? RCtx : RMenu;
+  return <P.Separator className="my-1 h-px bg-border" />;
 }

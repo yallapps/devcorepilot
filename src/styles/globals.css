@@ -6,60 +6,60 @@
 /* ── Design tokens ─────────────────────────────────────────────── */
 :root,
 [data-theme="dark"] {
-  /* Black and electric blue only (redesign). Status colours are shades of blue; red is kept for errors. */
-  --bg: #000000;
-  --bg-subtle: #03060b;
-  --panel: #070b12;
-  --panel-2: #0b1019;
-  --hover: #101827;
-  --border: #141c2a;
-  --border-strong: #22304a;
-  --fg: #e6edf7;
-  --fg-muted: #8a9bb4;
-  --fg-subtle: #55657e;
-  --accent: #3d8bff;
-  --accent-fg: #ffffff;
-  --accent-soft: rgb(61 139 255 / 0.14);
-  --ring: rgb(61 139 255 / 0.55);
-  --glow: 0 0 0 1px rgb(61 139 255 / 0.45), 0 0 22px rgb(61 139 255 / 0.18);
-  --success: #3d8bff;
-  --warning: #5cc8ff;
-  --danger: #ff4d5e;
-  --info: #7ab4ff;
-  --claude: #4d9bff;
-  --codex: #7ab8ff;
-  --gemini: #a5ccff;
-  --opencode: #2f74e8;
-  --shadow: 0 1px 0 rgb(122 180 255 / 0.05) inset, 0 10px 30px rgb(0 0 0 / 0.7);
-  --term-bg: #000000;
+  /* Black and neutral dark grey, no glow. Colour only says something: a status, an agent, an error. */
+  --bg: #0a0a0b;
+  --bg-subtle: #111113;
+  --panel: #141416;
+  --panel-2: #18181b;
+  --hover: #1f1f23;
+  --border: #232327;
+  --border-strong: #303036;
+  --fg: #e4e4e7;
+  --fg-muted: #a1a1aa;
+  --fg-subtle: #6b6b74;
+  --accent: #d4d4d8;
+  --accent-fg: #0a0a0b;
+  --accent-soft: rgb(255 255 255 / 0.06);
+  --ring: rgb(212 212 216 / 0.45);
+  --glow: none;
+  --success: #5fb87a;
+  --warning: #e0a33a;
+  --danger: #e5484d;
+  --info: #a1a1aa;
+  --claude: #d4a27f;
+  --codex: #b4b4bc;
+  --gemini: #9a9aa4;
+  --opencode: #84848e;
+  --shadow: 0 8px 24px rgb(0 0 0 / 0.55);
+  --term-bg: #0a0a0b;
   color-scheme: dark;
 }
 
 [data-theme="light"] {
   --bg: #ffffff;
-  --bg-subtle: #f5f7fa;
+  --bg-subtle: #f7f7f8;
   --panel: #ffffff;
-  --panel-2: #f7f9fc;
-  --hover: #eef3fb;
-  --border: #e1e7f0;
-  --border-strong: #c9d3e2;
-  --fg: #05080d;
-  --fg-muted: #4a5568;
-  --fg-subtle: #7d8899;
-  --accent: #1662f0;
+  --panel-2: #f7f7f8;
+  --hover: #f0f0f2;
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --fg: #09090b;
+  --fg-muted: #52525b;
+  --fg-subtle: #8a8a93;
+  --accent: #18181b;
   --accent-fg: #ffffff;
-  --accent-soft: rgb(22 98 240 / 0.09);
-  --ring: rgb(22 98 240 / 0.45);
-  --glow: 0 0 0 1px rgb(22 98 240 / 0.4), 0 0 18px rgb(22 98 240 / 0.12);
-  --success: #1662f0;
-  --warning: #0a8fd6;
-  --danger: #d93a49;
-  --info: #3b7be8;
-  --claude: #1662f0;
-  --codex: #2f74e8;
-  --gemini: #5a8fe8;
-  --opencode: #0b4fc4;
-  --shadow: 0 1px 2px rgb(5 8 13 / 0.06), 0 6px 20px rgb(5 8 13 / 0.06);
+  --accent-soft: rgb(0 0 0 / 0.05);
+  --ring: rgb(24 24 27 / 0.35);
+  --glow: none;
+  --success: #15803d;
+  --warning: #b45309;
+  --danger: #dc2626;
+  --info: #52525b;
+  --claude: #b4663f;
+  --codex: #3f3f46;
+  --gemini: #52525b;
+  --opencode: #71717a;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 6px 20px rgb(0 0 0 / 0.06);
   --term-bg: #ffffff;
   color-scheme: light;
 }
