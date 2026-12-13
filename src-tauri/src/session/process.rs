@@ -188,20 +188,28 @@ mod tests {
             Some(&at(chrono::Duration::zero()))
         ));
         assert!(is_session_process(child.id(), None));
-        // Any name blocks a second start, as long as the start time matches.
-        let me = std::process::id();
+        // Any name blocks a second start, as long as the start time matches: a program with no
+        // agent or shell name, started just now (not the test binary, started long before).
+        #[cfg(windows)]
+        let mut other = std::process::Command::new("ping")
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        #[cfg(not(windows))]
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
+        let started = (chrono::Utc::now()).to_rfc3339();
+        assert!(!is_session_process(other.id(), None), "not an agent name");
+        assert!(may_still_run_session(other.id(), Some(&started)));
         assert!(
-            !is_session_process(me, None),
-            "a test binary is not an agent"
-        );
-        assert!(may_still_run_session(
-            me,
-            Some(&at(chrono::Duration::zero()))
-        ));
-        assert!(
-            !may_still_run_session(me, None),
+            !may_still_run_session(other.id(), None),
             "without a start time, a reused PID never blocks"
         );
+        let _ = other.kill();
+        let _ = other.wait();
         assert!(!is_session_process(
             child.id(),
             Some(&at(chrono::Duration::hours(-2)))
