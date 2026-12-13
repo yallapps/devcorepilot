@@ -1,28 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-13 (preview, Windows and Linux)
+
+### Added
+- **Right-click a session** in the sidebar for every action on it. New actions: new session in the same folder,
+  pin or unpin, show the folder, copy its path, copy the conversation ID.
+
+### Changed
+- **Compact sidebar.** A running session takes one line instead of a two-line card, so many more fit on screen. What
+  it waits for shows on a second line, and its folder, status and Alt+number shortcut are in the tooltip. Header,
+  search and filters are tighter, and the filters fit on one row.
+- **Black and neutral grey theme** instead of electric blue, with no glow. Colour only carries meaning: green ready,
+  amber waiting, red error, and a discreet tone per agent. The light theme is neutral too.
 
 ### Fixed
-- Discarding, staging or unstaging a file whose name holds `*`, `?`, `[` or a leading `:` no longer affects other
-  files, and its diff shows that file only (names were read by git as patterns).
-- A prompt queued for the end of a turn is marked sent only once the agent got it; when the reply could not reach the
-  agent in time it stays in the queue instead of disappearing.
-- Losing the session host connection twice within 30 s no longer records the running sessions as failed: they are
-  kept and the connection is taken back once the window has passed.
-- A still-running OpenCode, Gemini CLI or terminal session is recognised after a restart (it could be started twice),
-  and a process ID reused by an unrelated program no longer blocks a resume: a session's process must have started
-  with the session, so "Terminate" never ends another program (the Claude desktop app, your own terminal).
-- A prompt delivered at a turn end is never run twice: it is marked sent before it leaves and put back in the queue
-  only if the agent did not get it. It is no longer given to a Codex helper thread sharing the session's hooks;
-  after Codex `/new`, queued prompts are sent by hand. A turn end and "Send next" at the same moment send it once.
-- Two DevCorePilot windows no longer take the session host from each other in a loop: the window that lost it twice
-  leaves it to the other one (restart it to take the host back). A session reattached after a restart keeps its start time, so its running agent is still recognised and
-  never started a second time, whatever its executable name.
-- A database error while starting a session no longer leaves it "already running" until the app restarts.
-- Removing a worktree on Windows forgets it properly: a worktree created again at the same place no longer proposes
-  the old base branch for its merge.
-- An agent whose launcher is a `.cmd` script in a folder with a space or parentheses starts correctly with a session
-  name or a prompt holding spaces; so do listing Claude sessions, stopping one running elsewhere and the version check.
+- **Prompts queued for the end of a turn are never run twice.** A prompt is marked sent before it leaves and goes
+  back to the queue only if the agent did not get it. A turn end and "Send next" at the same moment send it once.
+  A Codex helper thread sharing the session's hooks no longer gets the user's prompts. After Codex `/new`,
+  queued prompts are sent by hand.
+- **A session's process must have started with the session** before it is kept or terminated. "Terminate" never
+  ends an unrelated program that reused the process ID (the Claude desktop app, your own terminal), and that program
+  no longer blocks a resume. A process started with the session blocks a second start whatever its executable name,
+  and "Terminate" ends it. A still-running OpenCode, Gemini CLI or terminal session is recognised after a restart,
+  and a reattached session keeps its start time.
+- **Session host.** Losing the connection twice within 30 s no longer records running sessions as failed. Two
+  DevCorePilot windows no longer take the host from each other in a loop.
+- **Starting a session.** A database error while starting no longer leaves the session "already running" until the
+  app restarts. A session that did start is never reported as a failed launch.
+- **`.cmd` launchers in a folder with a space or parentheses** start correctly with a session name or a prompt
+  holding spaces. So do listing Claude sessions, stopping one running elsewhere, the version check and summaries.
+- **Git.** A file whose name holds `*`, `?`, `[` or a leading `:` is staged, unstaged, discarded and diffed
+  alone (names were read by git as patterns).
+- **Worktrees.** Removing a worktree on Windows forgets it whatever the path spelling, without touching the disk.
+
+### Known limits
+- A window that lost the session host twice in a row leaves it to the other window until it is restarted, and it
+  does not say so yet.
 
 ## 0.6.0 — 2026-12-12 (preview, Windows and Linux)
 
