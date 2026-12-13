@@ -594,8 +594,7 @@ fn a_late_turn_end_answer_is_neither_sent_nor_recorded_as_delivered() {
     s.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
     let mut line = String::new();
     BufReader::new(s).read_line(&mut line).unwrap();
-    let v: serde_json::Value = serde_json::from_str(&line).unwrap();
-    assert!(v["block"].is_null(), "nothing delivered: {line}");
+    assert_eq!(line.trim(), r#"{"block":null}"#, "nothing delivered");
     assert!(wait_until(5, || {
         ev.lock().iter().any(|(e, _)| {
             matches!(e, BackendEvent::Hook { message }
